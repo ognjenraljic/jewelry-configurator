@@ -62,7 +62,7 @@ const steps = [
       const g = h("div", { class: "grid models" }); body.append(g);
       radioGroup(g, RING_MODELS.map((m, i) => ({
         id: i,
-        node: h("button", { class: "opt model", "aria-label": `${m.title}, ${m.ct}` }, h("span", { class: "tw" }, h("img", { class: "thumb", src: `../assets/rings/${i + 1}/thumb.webp`, alt: "", width: 240, height: 300, loading: i < 4 ? "eager" : "lazy", decoding: "async" })), h("span", { class: "meta" }, h("span", {}, m.short), h("em", {}, m.ct))),
+        node: h("button", { class: "opt model", "aria-label": `${m.title}, ${m.ct}`, onpointerenter: () => spin.prefetch(i), onpointerdown: () => spin.prefetch(i) }, h("span", { class: "tw" }, h("img", { class: "thumb", src: `../assets/rings/${i + 1}/thumb.webp`, alt: "", width: 240, height: 300, loading: i < 4 ? "eager" : "lazy", decoding: "async" })), h("span", { class: "meta" }, h("span", {}, m.short), h("em", {}, m.ct))),
       })), () => S.m, (i) => {
         if (i === S.m) return;
         S.m = i; if (!model().pave) S.pave = -1;

@@ -95,11 +95,27 @@ export function createRingSpin(cv, opts = {}) {
   // Texture width follows the on-screen canvas (GPU memory: 144 frames at full 1080 would be over 1 GB). Masks are half size.
   const cssW = () => (cv.clientHeight ? Math.min(cv.clientWidth, cv.clientHeight * 0.8) : cv.clientWidth) || 800;
   const SZ = Math.min(coarse ? 540 : 900, Math.max(540, Math.ceil(cssW() * Math.min(1.5, window.devicePixelRatio || 1) / 60) * 60));
+  // two pre-sized tiers on disk (l 900, s 540): download only what the screen shows, resize only when smaller still
+  const TIER = SZ > 600 ? "l" : "s", TW = TIER === "l" ? 900 : 540;
   const loadImg = async (src, w) => {
     const r = await fetch(src); if (!r.ok) throw new Error(src);
     const blob = await r.blob();
+    if (!w) return await createImageBitmap(blob);
     try { return await createImageBitmap(blob, { resizeWidth: w, resizeQuality: "high" }); } catch { return await createImageBitmap(blob); }
   };
+  const fw = SZ < TW ? SZ : 0, mw = SZ < TW ? SZ / 2 : 0;
+  // quiet prefetch of other models into the HTTP cache (desktop only, not on Save-Data), so switching is near instant
+  const prefetched = new Set();
+  const lowData = coarse || navigator.connection?.saveData;
+  const packUrl = (idx) => base + RING_MODELS[idx].dir + TIER + ".pack";
+  const packs = new Map(); // idx -> Promise<Uint8Array> (prefetched whole pack)
+  const pq = []; let pActive = 0;
+  const pump2 = () => { while (pActive < 1 && pq.length) { pActive++; pq.shift()().finally(() => { pActive--; pump2(); }); } };
+  function prefetchModel(idx) {
+    if (prefetched.has(idx) || !RING_MODELS[idx]) return; prefetched.add(idx);
+    let go; const pr = new Promise((res) => (go = res)).then(() => fetch(packUrl(idx), { priority: "low" })).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? new Uint8Array(b) : null)).catch(() => null);
+    packs.set(idx, pr); pq.push(() => (go(), pr)); pump2();
+  }
   const pad = (i) => String(i).padStart(3, "0");
   // upload queue: one texture per animation frame so the main thread never stalls
   const upq = [];
@@ -117,17 +133,18 @@ export function createRingSpin(cv, opts = {}) {
     if (inc) freeBank(inc);
     const bk = inc = { waitFull: !!cur, full: false, idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
     api.model = idx;
-    const lvl = (i) => { const k = i * step; return k % 16 === 0 ? 0 : k % 8 === 0 ? 1 : k % 4 === 0 ? 2 : k % 2 === 0 ? 3 : 4; };
+    const F0 = Math.round(FRONT / step); // the front view comes first, so the still shown while loading is the right one
+    const lvl = (i) => { if (i === F0) return -1; const k = i * step; return k % 16 === 0 ? 0 : k % 8 === 0 ? 1 : k % 4 === 0 ? 2 : k % 2 === 0 ? 3 : 4; };
     const order = [...Array(N).keys()].sort((a, b) => lvl(a) - lvl(b) || a - b);
-    const first = order.filter((i) => lvl(i) === 0).length;
-    let next = 0, firstDone = 0;
+    const first = order.filter((i) => lvl(i) <= 0).length;
+    let firstDone = 0;
     const commit = (i, key, tex) => {
       if (bk.dead) { gl.deleteTexture(tex); return; }
       const p = bk.part[i] || (bk.part[i] = {}); p[key] = tex;
       if (p.b && p.m) {
         bk.frames[i] = p; bk.part[i] = null; bk.loaded++;
-        if (lvl(i) === 0 && ++firstDone === first && !bk.waitFull) onFirstLevel(bk);
-        if (bk.loaded === N) { bk.full = true; if (bk.waitFull) onFirstLevel(bk); }
+        if (lvl(i) <= 0 && ++firstDone === first && !bk.waitFull) onFirstLevel(bk);
+        if (bk.loaded === N) { bk.full = true; prefetched.add(bk.idx); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j)), 400); }
         api.onProgress && api.onProgress(bk.loaded / N, bk.idx);
       }
     };
@@ -138,16 +155,52 @@ export function createRingSpin(cv, opts = {}) {
       }
       img.close?.(); res();
     }));
-    const one = async (i) => {
+    // One request per model: [u32 header length][JSON [frame, "b"|"m", offset, length]...][webp bytes], front view first.
+    // Each frame is decoded the moment its bytes have arrived (streaming), at most 8 decodes at a time.
+    let active = 0; const waiting = [];
+    const slot = () => (active < 8 ? (active++, Promise.resolve()) : new Promise((r) => waiting.push(r)));
+    const free = () => { const w = waiting.shift(); w ? w() : active--; };
+    const emit = async (bytes, i, kind) => {
+      if (i % step || bk.dead) return;
+      await slot();
       try {
-        const k = i * step;
-        const [b, m] = await Promise.all([loadImg(bk.dir + pad(k) + ".webp", SZ), loadImg(bk.dir + "m" + pad(k) + ".webp", SZ / 2)]);
-        if (bk.dead) { b.close?.(); m.close?.(); return; }
-        await Promise.all([up(i, "b", b), up(i, "m", m)]);
-      } catch (e) { bk.errors = (bk.errors || 0) + 1; }
+        if (bk.dead) return;
+        const blob = new Blob([bytes], { type: "image/webp" }), w = kind === "b" ? fw : mw;
+        const img = w ? await createImageBitmap(blob, { resizeWidth: w, resizeQuality: "high" }).catch(() => createImageBitmap(blob)) : await createImageBitmap(blob);
+        if (bk.dead) { img.close?.(); return; }
+        await up(i / step, kind, img);
+      } catch (e) { bk.errors = (bk.errors || 0) + 1; } finally { free(); }
     };
-    const worker = async () => { while (next < order.length && !bk.dead) await one(order[next++]); };
-    return Promise.all(Array.from({ length: 6 }, worker));
+    let buf = new Uint8Array(1 << 20), len = 0, index = null, start = 0, e = 0;
+    const jobs = [];
+    const feed = () => {
+      if (!index && len >= 4) {
+        const hl = buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24);
+        if (len >= 4 + hl) { index = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + hl))); start = 4 + hl; }
+      }
+      while (index && e < index.length && start + index[e][2] + index[e][3] <= len) {
+        const [i, kind, off, n] = index[e++];
+        jobs.push(emit(buf.slice(start + off, start + off + n), i, kind));
+      }
+    };
+    const push = (chunk) => {
+      if (len + chunk.length > buf.length) { const nb = new Uint8Array(Math.max(buf.length * 2, len + chunk.length)); nb.set(buf.subarray(0, len)); buf = nb; }
+      buf.set(chunk, len); len += chunk.length; feed();
+    };
+    return (async () => {
+      try {
+        const pre = packs.get(idx) && (await packs.get(idx));
+        if (pre) { buf = pre; len = pre.length; feed(); }
+        else {
+          const r = await fetch(packUrl(idx)); if (!r.ok) throw new Error("pack " + r.status);
+          prefetched.add(idx);
+          const rd = r.body.getReader();
+          for (;;) { const { done, value } = await rd.read(); if (done || bk.dead) { if (bk.dead) rd.cancel(); break; } push(value); }
+        }
+        await Promise.all(jobs);
+        packs.delete(idx); // decoded textures are on the GPU now; keep no second copy
+      } catch (err) { bk.errors = (bk.errors || 0) + 1; }
+    })();
   }
   function onFirstLevel(bk) {
     if (bk.dead || bk !== inc) return;
@@ -230,8 +283,8 @@ export function createRingSpin(cv, opts = {}) {
       if (goal && Math.abs(vel - goal) < goal * 0.04) { cadence = true; tick = 0; st.frame = Math.round(st.frame); vel = goal; }
     }
     drainDel(6);
-    // at most 2 texture uploads per frame (4 before the first ring is on screen): each is 3-4 MB of GPU copy work
-    for (let n = cur ? 2 : 4; n > 0 && upq.length; n--) upq.shift()();
+    // while the first ring loads it stands still, so upload fast; while a ring spins, at most 3 per frame
+    for (let n = cur && cur.full ? 3 : 12; n > 0 && upq.length; n--) upq.shift()();
     st.frame = ((st.frame % N) + N) % N;
     if (target !== null) target = st.frame + ((target - st.frame + N / 2) % N + N) % N - N / 2;
     tween(dt);
@@ -260,6 +313,7 @@ export function createRingSpin(cv, opts = {}) {
   tween(-1);
   Object.assign(api, {
     loadModel,
+    prefetch: prefetchModel,
     set(p) { Object.assign(st, p); if (!running) { tween(-1); draw(); } },
     setSpin(on) { st.spin = !!on && !reduced; },
     setFrame(f) { st.frame = f; vel = 0; if (!running) draw(); },

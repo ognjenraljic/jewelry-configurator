@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Convert the Blender spin renders into web assets (run with /usr/bin/python3, needs Pillow and cwebp).
 
-  frames  NNN.jpg  1080x1350 -> assets/rings/<n>/NNN.webp   (lossy q86)
-  masks   mNNN.*   -> assets/rings/<n>/mNNN.webp            (540x675, lossy q85 with sharp YUV so channel colors stay clean)
+  two size tiers, so nobody downloads pixels the screen never shows (5.12.2026: ~9 MB -> ~4 MB desktop, ~2 MB phone):
+  frames  NNN.jpg  1080x1350 -> assets/rings/<n>/{l,s}/NNN.webp   (l 900x1125, s 540x675, lossy q80)
+  masks   mNNN.*   -> assets/rings/<n>/{l,s}/mNNN.webp            (half of the tier, q85 with sharp YUV so channel colors stay clean)
   thumb   frame 137 -> assets/rings/<n>/thumb.webp          (240 px wide)
 
 Usage: build_assets.py [SRC_DIR]   (SRC_DIR holds spin-hd, spin-hd-2 ... spin-hd-8)
 """
-import os, subprocess, sys
+import json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 
-SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/Documents/Ignis/projects/jewelrylead/cad-biblioteka/renders/lux")
+SRC = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else os.path.expanduser("~/Documents/Ignis/projects/jewelrylead/cad-biblioteka/renders/lux")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "rings")
+TIERS = {"l": 900, "s": 540}
 MODELS = ["spin-hd"] + [f"spin-hd-{i}" for i in range(2, 9)]
 
 
@@ -24,23 +26,52 @@ def jobs():
     for n, d in enumerate(MODELS, 1):
         out = os.path.join(OUT, str(n))
         os.makedirs(out, exist_ok=True)
-        for i in range(144):
-            f = f"{i:03d}"
-            src = os.path.join(SRC, d, f + ".jpg")
-            yield ["-q", "86", src, "-o", os.path.join(out, f + ".webp")]
-            m = os.path.join(SRC, d, "m" + f + ".png")
-            if not os.path.exists(m):
-                m = os.path.join(SRC, d, "m" + f + ".jpg")
-            yield ["-q", "85", "-sharp_yuv", "-resize", "540", "675", m, "-o", os.path.join(out, "m" + f + ".webp")]
+        for tier, w in TIERS.items():
+            to = os.path.join(out, tier)
+            os.makedirs(to, exist_ok=True)
+            for i in range(144):
+                f = f"{i:03d}"
+                src = os.path.join(SRC, d, f + ".jpg")
+                yield ["-q", "80", "-resize", str(w), str(w * 5 // 4), src, "-o", os.path.join(to, f + ".webp")]
+                m = os.path.join(SRC, d, "m" + f + ".png")
+                if not os.path.exists(m):
+                    m = os.path.join(SRC, d, "m" + f + ".jpg")
+                yield ["-q", "85", "-sharp_yuv", "-resize", str(w // 2), str(w * 5 // 8), m, "-o", os.path.join(to, "m" + f + ".webp")]
         im = Image.open(os.path.join(SRC, d, "137.jpg")).convert("RGB")
         im.thumbnail((240, 300), Image.LANCZOS)
         im.save(os.path.join(out, "thumb.webp"), quality=84, method=6)
 
 
+def lvl(i, front=137):
+    if i == front: return -1
+    return 0 if i % 16 == 0 else 1 if i % 8 == 0 else 2 if i % 4 == 0 else 3 if i % 2 == 0 else 4
+
+
+def pack(n, tier):
+    """One file per model and tier: [4-byte header length][JSON index][webp bytes...], front view first, then coarse to fine,
+    so the browser makes 1 request instead of 288 and decodes each frame as soon as its bytes arrive."""
+    d = os.path.join(OUT, str(n), tier)
+    order = sorted(range(144), key=lambda i: (lvl(i), i))
+    idx, blobs, off = [], [], 0
+    for i in order:
+        for kind, name in (("b", f"{i:03d}.webp"), ("m", f"m{i:03d}.webp")):
+            data = open(os.path.join(d, name), "rb").read()
+            idx.append([i, kind, off, len(data)]); blobs.append(data); off += len(data)
+    head = json.dumps(idx, separators=(",", ":")).encode()
+    with open(os.path.join(OUT, str(n), tier + ".pack"), "wb") as f:
+        f.write(len(head).to_bytes(4, "little")); f.write(head); [f.write(b) for b in blobs]
+
+
 if __name__ == "__main__":
-    with ThreadPoolExecutor(8) as ex:
-        list(ex.map(cwebp, jobs()))
+    if "--pack-only" not in sys.argv:
+        with ThreadPoolExecutor(8) as ex:
+            list(ex.map(cwebp, jobs()))
+    for n in range(1, 9):
+        for tier in TIERS:
+            pack(n, tier)
     for n in range(1, 9):
         p = os.path.join(OUT, str(n))
-        tot = sum(os.path.getsize(os.path.join(p, f)) for f in os.listdir(p))
-        print(n, MODELS[n - 1], f"{tot/1e6:.1f} MB", len(os.listdir(p)), "files")
+        for tier in TIERS:
+            q = os.path.join(p, tier)
+            tot = sum(os.path.getsize(os.path.join(q, f)) for f in os.listdir(q))
+            print(n, tier, MODELS[n - 1], f"{tot/1e6:.1f} MB", len(os.listdir(q)), "files,", f"pack {os.path.getsize(q + '.pack')/1e6:.1f} MB")
