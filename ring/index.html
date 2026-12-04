@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ring configurator | Northline Jewelers</title>
+<meta name="description" content="Design your engagement ring: choose the setting, metal and stones and see it turn in 360 degrees.">
+<meta name="theme-color" content="#080808">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../shared/app.css">
+</head>
+<body>
+<main class="app">
+  <section class="scene" id="scene" aria-label="Ring preview">
+    <a class="scene-brand" href="../">Northline<small>Jewelers</small></a>
+    <div class="scene-name" id="sceneName"></div>
+    <div class="scene-stage"><canvas class="ring-canvas" id="cv"></canvas></div>
+    <div class="scene-hint" id="hint">Drag to turn</div>
+    <div class="progress" id="progress"><i></i></div>
+  </section>
+  <section class="panel">
+    <div class="panel-inner">
+      <a class="back" href="../">All configurators</a>
+      <div class="eyebrow">Ring configurator</div>
+      <h1>Design your ring</h1>
+      <p class="lede">Choose a setting, metal and stones. The ring on the left updates as you go, and the link keeps your design.</p>
+      <div class="steps" id="steps"></div>
+    </div>
+  </section>
+</main>
+<script type="module" src="./ring.js"></script>
+</body>
+</html>
