@@ -67,9 +67,9 @@ const FRONT = 137; // frame that looks straight at the ring
 export function createRingSpin(cv, opts = {}) {
   const base = opts.base || "../assets/rings/";
   const coarse = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
-  const step = Math.max(1, opts.step || (coarse ? 2 : 1)); // 2 = every other frame (72), half the GPU memory
+  const step = Math.max(1, opts.step || 1); // phones too get all 144 frames (72 looked choppy), smaller textures instead
   const N = Math.floor(FRAMES / step);
-  const ROT_MS = opts.rotMs || 6000;
+  const ROT_MS = opts.rotMs || 4800; // 144 frames at exactly 30 per second (2 refreshes each at 60 Hz)
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const st = { band: 0, head: -1, gem: 0, pave: -1, spin: opts.spin !== false && !reduced, frame: FRONT / step, ...(opts.state || {}) };
   const gl = cv.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: !!opts.preserve });
@@ -94,7 +94,7 @@ export function createRingSpin(cv, opts = {}) {
   };
   // Texture width follows the on-screen canvas (GPU memory: 144 frames at full 1080 would be over 1 GB). Masks are half size.
   const cssW = () => (cv.clientHeight ? Math.min(cv.clientWidth, cv.clientHeight * 0.8) : cv.clientWidth) || 800;
-  const SZ = Math.min(coarse ? 780 : 900, Math.max(540, Math.ceil(cssW() * Math.min(1.5, window.devicePixelRatio || 1) / 60) * 60));
+  const SZ = Math.min(coarse ? 540 : 900, Math.max(540, Math.ceil(cssW() * Math.min(1.5, window.devicePixelRatio || 1) / 60) * 60));
   const loadImg = async (src, w) => {
     const r = await fetch(src); if (!r.ok) throw new Error(src);
     const blob = await r.blob();
@@ -115,7 +115,7 @@ export function createRingSpin(cv, opts = {}) {
   function loadModel(idx) {
     if (inc && inc.ready) { freeBank(cur); cur = inc; inc = null; } // switching again mid-fade: finish the swap instantly
     if (inc) freeBank(inc);
-    const bk = inc = { idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
+    const bk = inc = { waitFull: !!cur, full: false, idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
     api.model = idx;
     const lvl = (i) => { const k = i * step; return k % 16 === 0 ? 0 : k % 8 === 0 ? 1 : k % 4 === 0 ? 2 : k % 2 === 0 ? 3 : 4; };
     const order = [...Array(N).keys()].sort((a, b) => lvl(a) - lvl(b) || a - b);
@@ -126,7 +126,8 @@ export function createRingSpin(cv, opts = {}) {
       const p = bk.part[i] || (bk.part[i] = {}); p[key] = tex;
       if (p.b && p.m) {
         bk.frames[i] = p; bk.part[i] = null; bk.loaded++;
-        if (lvl(i) === 0 && ++firstDone === first) onFirstLevel(bk);
+        if (lvl(i) === 0 && ++firstDone === first && !bk.waitFull) onFirstLevel(bk);
+        if (bk.loaded === N) { bk.full = true; if (bk.waitFull) onFirstLevel(bk); }
         api.onProgress && api.onProgress(bk.loaded / N, bk.idx);
       }
     };
@@ -169,7 +170,7 @@ export function createRingSpin(cv, opts = {}) {
   }
 
   const AUTO_V = N / ROT_MS;
-  let vel = st.spin ? AUTO_V : 0, dragging = false, target = null, lastX = 0, lastT = 0, dragV = 0, raf = 0, last = performance.now(), running = false;
+  let vel = 0, tick = 0, vsync = 1000 / 60, cadence = false, dragging = false, target = null, lastX = 0, lastT = 0, dragV = 0, raf = 0, last = performance.now(), running = false;
   const cm = { band: null, head: null, gem: null, pave: null }; // current (tweened) multipliers
   const want = () => ({
     band: SPIN_METALS[st.band].mul,
@@ -215,8 +216,19 @@ export function createRingSpin(cv, opts = {}) {
   }
   function loop(now) {
     const dt = Math.min(now - last, 50); last = now;
-    if (dragging) { if (target !== null) st.frame += (target - st.frame) * (1 - Math.exp(-dt / 45)); }
-    else { const goal = st.spin ? AUTO_V : 0; vel = goal + (vel - goal) * Math.exp(-dt / 650); st.frame += vel * dt; }
+    if (dt > 4 && dt < 40) vsync += (dt - vsync) * 0.05; // display refresh estimate (60/90/120 Hz)
+    // the ring only auto-spins once every frame is loaded (before that: crisp still, drag works)
+    const full = inc && inc.ready ? inc.full : !!(cur && cur.full);
+    if (dragging) { cadence = false; if (target !== null) st.frame += (target - st.frame) * (1 - Math.exp(-dt / 45)); }
+    else if (cadence && st.spin && full) {
+      // steady spin: each rendered frame shown crisp for the same number of screen refreshes (even 30 fps cadence),
+      // no cross-fade ghosting, no uneven 2-3-2-3 holds
+      if (++tick >= Math.max(1, Math.round(1000 / 30 / vsync))) { tick = 0; st.frame = Math.round(st.frame) + 1; }
+    } else {
+      cadence = false;
+      const goal = st.spin && full ? AUTO_V : 0; vel = goal + (vel - goal) * Math.exp(-dt / 500); st.frame += vel * dt;
+      if (goal && Math.abs(vel - goal) < goal * 0.04) { cadence = true; tick = 0; st.frame = Math.round(st.frame); vel = goal; }
+    }
     drainDel(6);
     // at most 2 texture uploads per frame (4 before the first ring is on screen): each is 3-4 MB of GPU copy work
     for (let n = cur ? 2 : 4; n > 0 && upq.length; n--) upq.shift()();
