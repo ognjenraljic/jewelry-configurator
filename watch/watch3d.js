@@ -9,11 +9,11 @@ export const METALS = [
   { key: "rose", name: "Rose gold", c: [0.97, 0.66, 0.55], css: "#e7a98f" },
 ];
 export const STONES = [
-  { key: "diamond", name: "Diamond", c: [1, 1, 1], env: 4.2, irid: 0.45, css: "#eef3f8" },
-  { key: "sapphire", name: "Sapphire", c: [0.13, 0.3, 1.0], env: 3.6, irid: 0.2, css: "#1c43b8" },
-  { key: "ruby", name: "Ruby", c: [1.0, 0.08, 0.17], env: 3.6, irid: 0.2, css: "#b3102a" },
-  { key: "emerald", name: "Emerald", c: [0.1, 0.78, 0.36], env: 3.6, irid: 0.2, css: "#11804a" },
-  { key: "black", name: "Black diamond", c: [0.1, 0.1, 0.115], env: 2.4, irid: 0.1, css: "#1b1b1d" },
+  { key: "diamond", name: "Diamond", c: [1, 1, 1], env: 1.0, irid: 0.35, css: "#eef3f8" },
+  { key: "sapphire", name: "Sapphire", c: [0.03, 0.13, 1.0], env: 0.17, irid: 0.2, css: "#1c43b8" },
+  { key: "ruby", name: "Ruby", c: [0.9, 0.02, 0.07], env: 0.17, irid: 0.2, css: "#b3102a" },
+  { key: "emerald", name: "Emerald", c: [0.03, 0.66, 0.2], env: 0.17, irid: 0.2, css: "#11804a" },
+  { key: "black", name: "Black diamond", c: [0.1, 0.1, 0.115], env: 0.16, irid: 0.1, css: "#1b1b1d" },
 ];
 export const DIALS = [
   { key: "black", name: "Black", c: 0x17171a, rough: 0.42, metal: 0.2, css: "#17171a" },
@@ -48,39 +48,82 @@ function sunburst(base) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
+const nextFrame = () => new Promise((r) => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
+
+// Procedural light rooms, rendered once through PMREM (no texture downloads).
+// metal: big soft boxes with a gradient falloff on a near-black room; gem: black room full of small hard white panels.
+function lightRoom(kind) {
+  const sc = new THREE.Scene();
+  sc.background = new THREE.Color(kind === "gem" ? 0x000000 : 0x070606);
+  const gc = document.createElement("canvas"); gc.width = gc.height = 128;
+  const gx = gc.getContext("2d"), g = gx.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, "#fff"); g.addColorStop(0.55, "#d8d8d8"); g.addColorStop(1, "#2a2a2a");
+  gx.fillStyle = g; gx.fillRect(0, 0, 128, 128);
+  const soft = new THREE.CanvasTexture(gc);
+  const panel = (w, h, pos, k, tint = [1, 1, 1], tex = soft, roll = 0) => {
+    const m = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false });
+    m.color.setRGB(tint[0] * k, tint[1] * k, tint[2] * k);
+    const me = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); me.position.set(...pos); me.lookAt(0, 0, 0); me.rotateZ(roll); sc.add(me);
+  };
+  if (kind === "metal") {
+    panel(16, 10, [0, 11, -2], 2.6, [1, 0.97, 0.93]);       // overhead
+    panel(4, 14, [-11, 4, 2], 4.2, [1, 0.98, 0.95]);        // left strip
+    panel(3.2, 14, [11, 3, -4], 3.0, [0.9, 0.95, 1]);       // right strip, slightly cool
+    panel(22, 9, [0, 6, -13], 1.5, [1, 0.96, 0.9]);         // far gradient: lights flat tops seen from the front
+    panel(12, 3.5, [0, 2.2, 11], 0.7, [1, 0.96, 0.9]);      // front low fill
+    panel(2.2, 2.2, [-6, 10, 6], 12, [1, 0.98, 0.95]);      // small hot spot for sharp glints
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.05, 0.04, 0.035) }));
+    fl.rotation.x = -Math.PI / 2; fl.position.y = -7; sc.add(fl);
+  } else {
+    const c = document.createElement("canvas"); c.width = c.height = 4; c.getContext("2d").fillStyle = "#fff"; c.getContext("2d").fillRect(0, 0, 4, 4);
+    const flat = new THREE.CanvasTexture(c);
+    let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const N = 52;
+    for (let i = 0; i < N; i++) {
+      const y = 0.04 + (i + 0.5) / N * 0.96, r = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.39996;
+      const warm = rnd() > 0.5, t = warm ? [1, 0.94, 0.86] : [0.86, 0.94, 1];
+      const big = i % 6 === 0;
+      panel((big ? 4 : 1.4) + rnd() * 2, (big ? 3.4 : 1.1) + rnd() * 2.6, [Math.cos(a) * r * 10, y * 10, Math.sin(a) * r * 10], big ? 5 : 9 + rnd() * 14, t, flat, rnd() * 3);
+    }
+  }
+  return sc;
+}
+
 export async function createWatch(canvas, opts = {}) {
-  const mobile = matchMedia("(max-width: 860px)").matches;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: !!opts.preserve });
-  const DPR = Math.min(devicePixelRatio || 1, mobile ? 1.5 : 2);
+  let DPR = Math.min(devicePixelRatio || 1, 2);
   renderer.setPixelRatio(DPR);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.0;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x080808, 1);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
 
+  await nextFrame();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const loadEnv = (url) => new THREE.TextureLoader().loadAsync(url).then((t) => {
-    t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace;
-    const rt = pmrem.fromEquirectangular(t); t.dispose(); return rt.texture;
-  });
-  const base = opts.base || "../assets/env/";
-  const [studio, gemEnv] = await Promise.all([loadEnv(base + "studio.webp"), loadEnv(base + "gem.webp")]);
+  pmrem.compileCubemapShader();
+  await nextFrame();
+  const roomA = lightRoom("metal");
+  await nextFrame();
+  const studio = pmrem.fromScene(roomA, 0, 0.1, 100).texture;
+  await nextFrame();
+  const roomB = lightRoom("gem");
+  await nextFrame();
+  const gemEnv = pmrem.fromScene(roomB, 0, 0.1, 100).texture;
   pmrem.dispose();
-  scene.environment = studio;
-  const key = new THREE.DirectionalLight(0xfff1dc, 1.6); key.position.set(-4, 8, 6); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xffe2b0, 1.2); rim.position.set(6, 3, -7); scene.add(rim);
+  await nextFrame();
 
   // ---- materials: case set and bracelet set are separate so two-tone is just two colors
   const metal = (rough, env) => new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: rough, envMap: studio, envMapIntensity: env });
-  const cPolished = metal(0.12, 1.35), cSatin = metal(0.3, 1.2), cSeat = metal(0.22, 1.0);
-  const bPolished = metal(0.12, 1.35), bSeat = metal(0.22, 1.0), bezelMat = metal(0.14, 1.5);
-  const handMat = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 0.24, envMap: studio, envMapIntensity: 2.6, emissive: 0x6a4614, emissiveIntensity: 0 });
+  const cPolished = metal(0.1, 1.2), cSatin = metal(0.28, 1.1), cSeat = metal(0.2, 0.95);
+  const bPolished = metal(0.1, 1.2), bSeat = metal(0.2, 0.95), bezelMat = metal(0.12, 1.3);
+  const handMat = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 0.22, envMap: studio, envMapIntensity: 2.2 });
   const caseMats = [cPolished, cSatin, cSeat, bezelMat, handMat], braceMats = [bPolished, bSeat];
   const enamel = new THREE.MeshStandardMaterial({ color: 0x14110d, roughness: 0.35, metalness: 0.2, envMap: studio, envMapIntensity: 0.6 });
-  const gemOpts = { color: 0xffffff, metalness: 0.92, roughness: 0.0, ior: 2.417, specularIntensity: 1, flatShading: true, envMap: gemEnv, envMapIntensity: 4.2, iridescence: 0.45, iridescenceIOR: 2.0, iridescenceThicknessRange: [260, 520], clearcoat: 1, clearcoatRoughness: 0 };
+  const gemOpts = { color: 0xffffff, metalness: 1, roughness: 0.02, flatShading: true, envMap: gemEnv, envMapIntensity: 1, iridescence: 0.3, iridescenceIOR: 1.8, iridescenceThicknessRange: [200, 480] };
   const stoneMats = { bezel: new THREE.MeshPhysicalMaterial(gemOpts), dial: new THREE.MeshPhysicalMaterial(gemOpts), bracelet: new THREE.MeshPhysicalMaterial(gemOpts) };
   const dialMat = new THREE.MeshPhysicalMaterial({ color: DIALS[0].c, roughness: 0.4, metalness: 0.2, map: sunburst(), envMap: studio, envMapIntensity: 0.9, clearcoat: 0.5, clearcoatRoughness: 0.25 });
   const glass = new THREE.ShaderMaterial({
@@ -97,6 +140,7 @@ export async function createWatch(canvas, opts = {}) {
         gl_FragColor = vec4(vec3(1., .97, .9) * (edge * .45 + streak), 1.);
       }`,
   });
+  await nextFrame();
 
   // ---- stone: round brilliant, flat faceted
   const stoneGeo = (() => {
@@ -131,9 +175,14 @@ export async function createWatch(canvas, opts = {}) {
   const beadGeo = new THREE.SphereGeometry(0.019, 10, 8);
   const UP = new THREE.Vector3(0, 1, 0);
   const tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3();
-  const instanced = (geo, mat, list) => {
+  let tseed = 5; const trnd = () => ((tseed = (tseed * 16807) % 2147483647) / 2147483647);
+  const instanced = (geo, mat, list, tint) => {
     const m = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((mx, i) => m.setMatrixAt(i, mx));
+    const tc = new THREE.Color();
+    list.forEach((mx, i) => {
+      m.setMatrixAt(i, mx);
+      if (tint) { const t = 0.8 + trnd() * 0.2, wm = trnd(); m.setColorAt(i, tc.setRGB(t * (0.9 + 0.1 * wm), t * 0.97, t * (1 - 0.1 * wm))); }
+    });
     m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.frustumCulled = false;
     return m;
   };
@@ -205,7 +254,7 @@ export async function createWatch(canvas, opts = {}) {
     const yAt = (r) => 0.382 - 0.037 * (r - 1.675) / 0.275;
     ringRow(st, bd, 1.745, yAt(1.745) + 0.004, new THREE.Vector3(nrm.x, nrm.y, 0), 0.142, 0);
     ringRow(st, bd, 1.885, yAt(1.885) + 0.004, new THREE.Vector3(nrm.x, nrm.y, 0), 0.142, 0.5);
-    iceAdd("bezel", bezelG, instanced(stoneGeo, stoneMats.bezel, st), instanced(beadGeo, cPolished, bd));
+    iceAdd("bezel", bezelG, instanced(stoneGeo, stoneMats.bezel, st, true), instanced(beadGeo, cPolished, bd));
     const lip = new THREE.Mesh(new THREE.TorusGeometry(1.655, 0.016, 10, 180), cPolished); lip.rotation.x = Math.PI / 2; lip.position.y = 0.372; bezelG.add(lip);
     const lip2 = new THREE.Mesh(new THREE.TorusGeometry(1.975, 0.02, 10, 180), cPolished); lip2.rotation.x = Math.PI / 2; lip2.position.y = 0.335; bezelG.add(lip2);
     pick("bezel", lip, lip2);
@@ -245,7 +294,7 @@ export async function createWatch(canvas, opts = {}) {
       return d < (near === 0 ? 0.17 : 0.095);
     };
     for (let k = 0; k < 9; k++) ringRow(st, bd, 0.2 + k * 0.137, 0.05, UP, 0.14, k % 2 ? 0.5 : 0, skip, 0.95);
-    iceAdd("dial", dialG, instanced(stoneGeo, stoneMats.dial, st), instanced(beadGeo, cPolished, bd));
+    iceAdd("dial", dialG, instanced(stoneGeo, stoneMats.dial, st, true), instanced(beadGeo, cPolished, bd));
   }
   const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.04, 48), cPolished); boss.position.y = 0.06; dialG.add(boss); pick("dial", boss);
 
@@ -271,36 +320,73 @@ export async function createWatch(canvas, opts = {}) {
   const cr = new THREE.Mesh(lathe([[0, 0.405], [1.5, 0.402], [1.615, 0.39], [1.632, 0.36], [1.632, 0.345], [0, 0.345]], 160), glass);
   cr.renderOrder = 2; watch.add(cr); pick("dial", cr);
 
-  // BRACELET: Jubilee links over an arc, every link pave-set
+  await nextFrame();
+  // BRACELET: Jubilee links lying on the stage: a short S-curve from the lugs down to the floor, then flat
   const braceG = new THREE.Group(); watch.add(braceG);
   {
     const pill = (w, l, r, bt = 0.045, bs = 0.032) => { const g = new THREE.ExtrudeGeometry(rrect(w - 2 * bs, l - 2 * bs, r), { depth: 0.14 - 2 * bt, bevelEnabled: true, bevelThickness: bt, bevelSize: bs, bevelSegments: 5, curveSegments: 10 }); g.rotateX(-Math.PI / 2); g.translate(0, -0.045 + bt, 0); return g; };
     const OUT_W = 0.4, OUT_L = 0.36, IN_W = 0.19, IN_L = 0.165, PITCH = 0.385;
     const outerGeo = pill(OUT_W - 0.012, OUT_L, 0.07, 0.035, 0.03), innerGeo = pill(IN_W - 0.012, IN_L - 0.006, 0.035, 0.02, 0.016);
-    const outer = [], inner = [], stones = [], beads = [], Rb = 1.4, rows = 6;
+    const outer = [], inner = [], stones = [], beads = [], rows = 6;
     const spin = (k) => new THREE.Quaternion().setFromAxisAngle(UP, (k * 2.399) % TAU);
     let k = 0;
     const addStone = (M, x, z, sc) => stones.push(M.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.098, z), spin(k++), new THREE.Vector3().setScalar(sc))));
+    // path from the lug: heading phi falls from 0 to TH over the first half of the bend and back to 0 over the second, then straight
+    const TH = 0.38, DROP = 0.225, Rb = DROP / (2 * (1 - Math.cos(TH))), LH = Rb * TH;
+    const pathAt = (u) => {
+      if (u <= LH) { const f = u / Rb; return [Rb * Math.sin(f), -Rb * (1 - Math.cos(f)), f]; }
+      if (u <= 2 * LH) { const f = TH - (u - LH) / Rb; return [Rb * Math.sin(TH) + Rb * (Math.sin(TH) - Math.sin(f)), -Rb * (1 - Math.cos(TH)) - Rb * (Math.cos(f) - Math.cos(TH)), f]; }
+      return [2 * Rb * Math.sin(TH) + (u - 2 * LH), -DROP, 0];
+    };
     for (const s of [1, -1]) for (let i = 0; i < rows; i++) {
-      const u = 0.16 + i * PITCH, a = u / Rb;
-      const pos = new THREE.Vector3(0, -0.2 - Rb * (1 - Math.cos(a)), s * (2.26 + Rb * Math.sin(a)));
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), s * a);
+      const u = 0.16 + i * PITCH, [dz, dy, phi] = pathAt(u);
+      const pos = new THREE.Vector3(0, -0.2 + dy, s * (2.26 + dz));
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), s * phi);
       const M = new THREE.Matrix4().compose(pos, q, new THREE.Vector3(1, 1, 1));
-      for (const x of [-0.505, 0.505]) {
+      for (const x of [-0.7, 0.7]) {
         outer.push(M.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, 0)));
         for (let c = -1; c <= 1; c++) for (let r = -1; r <= 1; r++) addStone(M, x + c * 0.106, r * 0.098, 0.74);
         for (const c of [-0.5, 0.5]) for (const r of [-0.5, 0.5]) beads.push(M.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x + c * 0.106, 0.108, r * 0.098), new THREE.Quaternion(), new THREE.Vector3(0.7, 0.7, 0.7))));
       }
-      for (const [dz, xs] of [[-0.093, [-0.2, 0, 0.2]], [0.093, [-0.1, 0.1]]]) for (const x of xs) {
-        inner.push(M.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0.006, dz)));
-        for (const ox of [-0.043, 0.043]) for (const oz of [-0.038, 0.038]) addStone(M, x + ox, dz + oz, 0.53);
+      for (const [dz2, xs] of [[-0.093, [-0.4, -0.2, 0, 0.2, 0.4]], [0.093, [-0.3, -0.1, 0.1, 0.3]]]) for (const x of xs) {
+        inner.push(M.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0.006, dz2)));
+        for (const ox of [-0.043, 0.043]) for (const oz of [-0.038, 0.038]) addStone(M, x + ox, dz2 + oz, 0.53);
       }
-      for (const x of [-0.3, 0.3]) { inner.push(M.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.006, 0.093), new THREE.Quaternion(), new THREE.Vector3(0.55, 1, 1)))); addStone(M, x, 0.055, 0.53); addStone(M, x, 0.131, 0.53); }
+      for (const x of [-0.45, 0.45]) { inner.push(M.clone().multiply(new THREE.Matrix4().compose(new THREE.Vector3(x, 0.006, 0.093), new THREE.Quaternion(), new THREE.Vector3(0.55, 1, 1)))); addStone(M, x, 0.055, 0.5); addStone(M, x, 0.131, 0.5); }
     }
     const o = instanced(outerGeo, bSeat, outer), n = instanced(innerGeo, bSeat, inner);
     braceG.add(o, n); pick("bracelet", o, n);
-    iceAdd("bracelet", braceG, instanced(stoneGeo, stoneMats.bracelet, stones), instanced(beadGeo, bPolished, beads));
+    iceAdd("bracelet", braceG, instanced(stoneGeo, stoneMats.bracelet, stones, true), instanced(beadGeo, bPolished, beads));
   }
+  await nextFrame();
+
+  // ---- stage: near-black satin floor with a faint pool of light, and a baked soft contact shadow that turns with the watch
+  const FLOOR = -0.47;
+  const canv = (n) => { const c = document.createElement("canvas"); c.width = c.height = n; return c; };
+  const floorTex = (() => {
+    const c = canv(512), x = c.getContext("2d"), g = x.createRadialGradient(256, 256, 0, 256, 256, 256);
+    g.addColorStop(0, "rgba(56,53,49,0.95)"); g.addColorStop(0.3, "rgba(38,36,33,0.8)"); g.addColorStop(0.65, "rgba(15,14,14,0.4)"); g.addColorStop(1, "rgba(8,8,8,0)");
+    x.fillStyle = g; x.fillRect(0, 0, 512, 512);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(34, 34), new THREE.MeshBasicMaterial({ map: floorTex, transparent: true, depthWrite: false, toneMapped: false }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = FLOOR - 0.004; floor.renderOrder = -3; scene.add(floor);
+  const shadowTex = (() => {
+    const N = 1024, S = N / 14, c = canv(N), x = c.getContext("2d"), OFF = 4000;
+    const blob = (blur, alpha, draw) => { x.save(); x.shadowColor = `rgba(0,0,0,${alpha})`; x.shadowBlur = blur; x.shadowOffsetX = OFF; x.fillStyle = "#000"; x.beginPath(); draw(); x.fill(); x.restore(); };
+    const px = (v) => N / 2 + v * S - OFF * 0, rr = (cx, cz, w, h) => x.rect(N / 2 + cx * S - w * S / 2 - OFF, N / 2 + cz * S - h * S / 2, w * S, h * S);
+    for (const [blur, alpha] of [[220, 1], [220, 1], [110, 1], [50, 1], [14, 1]]) {
+      blob(blur * (N / 1024), alpha, () => {
+        x.arc(N / 2 - OFF, N / 2, 2.03 * S, 0, TAU);
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) rr(sx * 1.08, sz * 2.2, 0.4, 0.5);
+        for (const sz of [-1, 1]) rr(0, sz * 3.4, 1.85, 2.3);
+      });
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, toneMapped: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = FLOOR + 0.002; shadow.renderOrder = -2; pivot.add(shadow);
+  await nextFrame();
 
   // ---- configuration API (material and visibility only, no geometry work)
   const state = { case: 0, bracelet: 0, ice: { bezel: true, dial: true, bracelet: true }, stone: 0, bezelStone: -1, dial: 0 };
@@ -314,45 +400,46 @@ export async function createWatch(canvas, opts = {}) {
     for (const part of ["bezel", "dial", "bracelet"]) ice[part].forEach((m) => (m.visible = !!state.ice[part]));
     dialPlate.visible = !state.ice.dial;
     // plain links get a satin, brighter top (a mirror top reflects the dark studio and looks black)
-    bSeat.roughness = state.ice.bracelet ? 0.22 : 0.3; bSeat.envMapIntensity = state.ice.bracelet ? 1.0 : 1.9;
+    bSeat.roughness = state.ice.bracelet ? 0.2 : 0.26; bSeat.envMapIntensity = state.ice.bracelet ? 0.95 : 0.72;
     const d = DIALS[state.dial]; dialMat.color.setHex(d.c); dialMat.roughness = d.rough; dialMat.metalness = d.metal;
     applyStone(stoneMats.dial, state.stone); applyStone(stoneMats.bracelet, state.stone);
     applyStone(stoneMats.bezel, state.bezelStone < 0 ? state.stone : state.bezelStone);
     dirty = true;
   }
 
-  // ---- view: camera looks down at the watch; distance adapts smoothly to the projected extent so the bracelet never clips
+  // ---- view: fixed camera looking down at the watch lying on the stage; distance is fitted once for the worst turn angle
   let w = 1, h = 1, visible = true, running = false, dirty = true;
-  const TILT = 0.1, ELEV = 0.86, MARGIN = 0.9;
-  watch.rotation.x = TILT;
-  const target = new THREE.Vector3(0, -0.35, 0);
+  const ELEV = 0.98, MARGIN = 0.93;
+  const target = new THREE.Vector3(0, -0.45, 0);
   const camDir = new THREE.Vector3(0, Math.sin(ELEV), Math.cos(ELEV));
   const camRight = new THREE.Vector3(1, 0, 0), camUp = new THREE.Vector3().crossVectors(camRight, camDir.clone().negate()).normalize();
   const extent = [];
-  for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; extent.push(new THREE.Vector3(Math.cos(a) * 2.5, 0.1, Math.sin(a) * 2.5)); }
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) extent.push(new THREE.Vector3(sx * 0.85, -1.55, sz * 4.0));
-  let tanH = 0.25, tanV = 0.25, dist = 18;
-  const tv = new THREE.Vector3();
-  const neededDist = () => {
+  for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; extent.push(new THREE.Vector3(Math.cos(a) * 2.45, 0.2, Math.sin(a) * 2.45)); }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { extent.push(new THREE.Vector3(sx * 0.95, -0.45, sz * 4.75)); extent.push(new THREE.Vector3(sx * 1.35, -0.3, sz * 2.45)); }
+  let dist = 18;
+  const tv = new THREE.Vector3(), yawM = new THREE.Matrix4();
+  function fitDist(tanH, tanV) {
     let d = 0;
-    for (const p of extent) {
-      tv.copy(p).applyMatrix4(watch.matrixWorld).sub(target);
-      const x = Math.abs(tv.dot(camRight)), y = Math.abs(tv.dot(camUp)), z = -tv.dot(camDir); // z: depth along view direction, relative to target
-      d = Math.max(d, x / (tanH * MARGIN) - z, y / (tanV * MARGIN) - z);
+    for (let k = 0; k < 24; k++) {
+      yawM.makeRotationY(k / 24 * TAU);
+      for (const p of extent) {
+        tv.copy(p).applyMatrix4(yawM).sub(target);
+        const x = Math.abs(tv.dot(camRight)), y = Math.abs(tv.dot(camUp)), z = -tv.dot(camDir);
+        d = Math.max(d, x / (tanH * MARGIN) - z, y / (tanV * MARGIN) - z);
+      }
     }
     return d;
-  };
-  function placeCam() {
-    camera.position.copy(target).addScaledVector(camDir, dist);
-    camera.lookAt(target);
   }
   function layout() {
     w = canvas.clientWidth || 1; h = canvas.clientHeight || 1;
+    renderer.setPixelRatio(DPR);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2); tanH = tanV * camera.aspect;
+    const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), tanH = tanV * camera.aspect;
     camera.updateProjectionMatrix();
-    pivot.updateMatrixWorld(true); dist = Math.max(6, neededDist()); placeCam();
+    dist = Math.max(6, fitDist(tanH, tanV));
+    camera.position.copy(target).addScaledVector(camDir, dist);
+    camera.lookAt(target);
     dirty = true;
   }
   layout();
@@ -397,17 +484,18 @@ export async function createWatch(canvas, opts = {}) {
   canvas.addEventListener("pointerup", end); canvas.addEventListener("pointercancel", end);
   canvas.style.touchAction = "pan-y"; canvas.style.cursor = "grab";
 
-  let last = performance.now();
+  let last = performance.now(), nF = 0, acc = 0, windows = 0;
   function frame(now) {
     if (!running) return;
-    const dt = Math.min((now - last) / 1000, 0.05); last = now;
+    const raw = now - last, dt = Math.min(raw / 1000, 0.05); last = now;
     if (dragging) angle += (dragTarget - angle) * (1 - Math.exp(-dt * 1000 / 45));
     else { const goal = spinOn ? AUTO : 0; vel = goal + (vel - goal) * Math.exp(-dt / 0.65); angle += vel * dt; if (Math.abs(vel) > 1e-3) dirty = true; }
-    pivot.rotation.y = angle; pivot.updateMatrixWorld(true);
-    { const need = Math.max(6, neededDist()); dist += (need - dist) * (1 - Math.exp(-dt / (need > dist ? 0.12 : 0.45))); placeCam(); }
+    pivot.rotation.y = angle;
     if (!reduced) { setTime(10, 9, (now / 1000) % 60); dirty = true; }
     if (dirty) { renderer.render(scene, camera); dirty = false; }
     api.frames = (api.frames || 0) + 1;
+    // adaptive sharpness: if the first seconds cannot hold ~50 fps, lower the pixel ratio a step (at most twice)
+    if (windows < 2 && raw < 100 && ++nF > 20) { acc += raw; if (nF === 80) { if (acc / 60 > 20 && DPR > 1.25) { DPR = Math.max(1.25, DPR * 0.8); layout(); } nF = 0; acc = 0; windows++; } }
     requestAnimationFrame(frame);
   }
   const start = () => { if (running || !visible || document.hidden) return; running = true; last = performance.now(); requestAnimationFrame(frame); };
@@ -419,11 +507,18 @@ export async function createWatch(canvas, opts = {}) {
     state,
     set(p) { Object.assign(state, p); if (p.ice) state.ice = { ...state.ice, ...p.ice }; apply(); },
     setSpin(on) { spinOn = !!on && !reduced; },
-    setAngle(a) { angle = a; vel = 0; spinOn = false; pivot.rotation.y = a; pivot.updateMatrixWorld(true); dist = Math.max(6, neededDist()); placeCam(); dirty = true; },
+    setAngle(a) { angle = a; vel = 0; spinOn = false; pivot.rotation.y = a; dirty = true; },
     frames: 0,
   };
   apply();
-  renderer.compile(scene, camera);
+  // warm up: show every hidden variant once through a 1 px scissor so programs and buffers are ready before the first real frame
+  { const hid = [...ice.bezel, ...ice.dial, ...ice.bracelet, dialPlate], was = hid.map((m) => m.visible);
+    hid.forEach((m) => (m.visible = true));
+    try { await renderer.compileAsync(scene, camera); } catch (e) { renderer.compile(scene, camera); }
+    await nextFrame();
+    renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.render(scene, camera); renderer.setScissorTest(false);
+    hid.forEach((m, i) => (m.visible = was[i])); }
+  await nextFrame();
   start();
   return api;
 }
