@@ -266,14 +266,24 @@ export async function createWatch(canvas, opts = {}) {
   const rehaut = new THREE.Mesh(lathe([[1.36, 0.04], [1.36, 0.075], [1.375, 0.08], [1.64, 0.15], [1.64, 0.04]]), cPolished);
   const dialPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.372, 1.372, 0.048, 160), dialMat); dialPlate.position.y = 0.024;
   dialG.add(dialDisc, rehaut, dialPlate); pick("dial", dialDisc, rehaut, dialPlate);
-  { const ticks = [], tickGeo = new THREE.BoxGeometry(0.012, 0.004, 0.075);
+  // Minute track as a mipmapped texture on the rehaut slope, not 60 tiny boxes: on a phone the ticks are under a pixel
+  // wide and geometry blinked in and out while turning (5.12.2026); a filtered texture stays smooth at any size.
+  { const W = 4096, H = 64, c = document.createElement("canvas"); c.width = W; c.height = H;
+    const x = c.getContext("2d"), slope = Math.hypot(0.265, 0.07), circ = TAU * 1.5;
+    const vOf = (r) => (r - 1.375) / 0.265; // lathe v runs along the slope from r 1.375 (v 0) to 1.64 (v 1)
+    x.fillStyle = "#000"; x.fillRect(0, 0, W, H); x.fillStyle = "#fff"; // alphaMap reads the green channel
     for (let i = 0; i < 60; i++) {
-      const a = i / 60 * TAU, r = 1.5, len = i % 5 ? 1 : 1.6;
-      ticks.push(new THREE.Matrix4().compose(new THREE.Vector3(Math.sin(a) * r, 0.077 + 0.07 * (r - 1.375) / 0.265 + 0.003, -Math.cos(a) * r),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, 0)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.255)),
-        new THREE.Vector3(i % 5 ? 1 : 1.5, 1, len)));
+      const major = i % 5 === 0, len = (major ? 0.12 : 0.075) / slope, wPx = (major ? 0.018 : 0.012) / circ * W;
+      const v0 = vOf(1.5) - len / 2;
+      x.fillRect(i / 60 * W - wPx / 2, (1 - v0 - len) * H, wPx, len * H); // canvas top = v 1 (texture flipY)
     }
-    const tk = instanced(tickGeo, enamel, ticks); dialG.add(tk); pick("dial", tk);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping; tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    const n = new THREE.Vector2(-0.07, 0.265).normalize().multiplyScalar(0.003); // lift along the slope normal
+    const track = new THREE.Mesh(lathe([[1.375 + n.x, 0.08 + n.y], [1.64 + n.x, 0.15 + n.y]]),
+      new THREE.MeshBasicMaterial({ color: enamel.color, alphaMap: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    track.renderOrder = 1; dialG.add(track); pick("dial", track);
   }
   const batonGeo = new THREE.ExtrudeGeometry(rrect(0.07, 0.27, 0.025), { depth: 0.03, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.012, bevelSegments: 4, curveSegments: 6 });
   batonGeo.rotateX(-Math.PI / 2);
