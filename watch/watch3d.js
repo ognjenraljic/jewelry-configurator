@@ -440,6 +440,10 @@ export async function createWatch(canvas, opts = {}) {
     dist = Math.max(6, fitDist(tanH, tanV));
     camera.position.copy(target).addScaledVector(camDir, dist);
     camera.lookAt(target);
+    // depth range hugs the watch: near 0.1 with the camera ~20-30 units away left almost no depth precision on the watch,
+    // and iPhone Safari's coarser depth buffer showed it as flickering radial wedges on the dial (5.12.2026)
+    camera.near = Math.max(0.5, dist - 8); camera.far = dist * 2 + 20;
+    camera.updateProjectionMatrix();
     dirty = true;
   }
   layout();
