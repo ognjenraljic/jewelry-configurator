@@ -15,7 +15,9 @@ from PIL import Image
 SRC = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else os.path.expanduser("~/Documents/Ignis/projects/jewelrylead/cad-biblioteka/renders/lux")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "rings")
 TIERS = {"l": 900, "s": 540}
-MODELS = ["spin-hd"] + [f"spin-hd-{i}" for i in range(2, 9)]
+MODELS = ["spin-hd"] + [f"spin-hd-{i}" for i in range(2, 13)]
+# --models 9,10 encodes only those (packs and fronts are always rebuilt for all, they are quick)
+ONLY = next((set(int(x) for x in a.split("=", 1)[1].split(",")) for a in sys.argv if a.startswith("--models=")), None)
 
 
 def cwebp(args):
@@ -24,6 +26,7 @@ def cwebp(args):
 
 def jobs():
     for n, d in enumerate(MODELS, 1):
+        if ONLY and n not in ONLY: continue
         out = os.path.join(OUT, str(n))
         os.makedirs(out, exist_ok=True)
         for tier, w in TIERS.items():
@@ -64,7 +67,7 @@ def pack(n, tier):
 def fronts(tier):
     """Front view (frame 137) of every model in one small file, same pack format, index entries [model, kind, off, len]."""
     idx, blobs, off = [], [], 0
-    for n in range(1, 9):
+    for n in range(1, len(MODELS) + 1):
         for kind, name in (("b", f"{FRONT:03d}.webp"), ("m", f"m{FRONT:03d}.webp")):
             data = open(os.path.join(OUT, str(n), tier, name), "rb").read()
             idx.append([n - 1, kind, off, len(data)]); blobs.append(data); off += len(data)
@@ -77,12 +80,12 @@ if __name__ == "__main__":
     if "--pack-only" not in sys.argv:
         with ThreadPoolExecutor(8) as ex:
             list(ex.map(cwebp, jobs()))
-    for n in range(1, 9):
+    for n in range(1, len(MODELS) + 1):
         for tier in TIERS:
             pack(n, tier)
     for tier in TIERS:
         fronts(tier)
-    for n in range(1, 9):
+    for n in range(1, len(MODELS) + 1):
         p = os.path.join(OUT, str(n))
         for tier in TIERS:
             q = os.path.join(p, tier)
