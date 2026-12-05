@@ -121,7 +121,9 @@ export async function createWatch(canvas, opts = {}) {
   const cPolished = metal(0.1, 1.2), cSatin = metal(0.28, 1.1), cSeat = metal(0.2, 0.95);
   const bPolished = metal(0.1, 1.2), bSeat = metal(0.2, 0.95), bezelMat = metal(0.12, 1.3);
   const handMat = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 0.22, envMap: studio, envMapIntensity: 2.2 });
-  const caseMats = [cPolished, cSatin, cSeat, bezelMat, handMat], braceMats = [bPolished, bSeat];
+  // rehaut + dial seat: brushed, so the ring around the dial reads as one even tone instead of glinting segment by segment
+  const cRehaut = metal(0.55, 0.75);
+  const caseMats = [cPolished, cSatin, cSeat, cRehaut, bezelMat, handMat], braceMats = [bPolished, bSeat];
   const enamel = new THREE.MeshStandardMaterial({ color: 0x14110d, roughness: 0.35, metalness: 0.2, envMap: studio, envMapIntensity: 0.6 });
   const gemOpts = { color: 0xffffff, metalness: 1, roughness: 0.07, flatShading: true, envMap: gemEnv, envMapIntensity: 1, iridescence: 0.3, iridescenceIOR: 1.8, iridescenceThicknessRange: [200, 480] };
   const stoneMats = { bezel: new THREE.MeshPhysicalMaterial(gemOpts), dial: new THREE.MeshPhysicalMaterial(gemOpts), bracelet: new THREE.MeshPhysicalMaterial(gemOpts) };
@@ -262,8 +264,8 @@ export async function createWatch(canvas, opts = {}) {
 
   // DIAL
   const dialG = new THREE.Group(); watch.add(dialG);
-  const dialDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.64, 1.64, 0.045, 160), cSeat); dialDisc.position.y = 0.0225;
-  const rehaut = new THREE.Mesh(lathe([[1.36, 0.04], [1.36, 0.075], [1.375, 0.08], [1.64, 0.15], [1.64, 0.04]]), cPolished);
+  const dialDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.64, 1.64, 0.045, 160), cRehaut); dialDisc.position.y = 0.0225;
+  const rehaut = new THREE.Mesh(lathe([[1.36, 0.04], [1.36, 0.075], [1.375, 0.08], [1.64, 0.15], [1.64, 0.04]]), cRehaut);
   const dialPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.372, 1.372, 0.048, 160), dialMat); dialPlate.position.y = 0.024;
   dialG.add(dialDisc, rehaut, dialPlate); pick("dial", dialDisc, rehaut, dialPlate);
   // Minute track as a mipmapped texture on the rehaut slope, not 60 tiny boxes: on a phone the ticks are under a pixel
