@@ -109,15 +109,47 @@ export function createRingSpin(cv, opts = {}) {
   const prefetched = new Set();
   const lowData = coarse || navigator.connection?.saveData;
   const packUrl = (idx) => base + RING_MODELS[idx].dir + TIER + ".pack";
-  const packs = new Map(); // idx -> Promise<Uint8Array> (prefetched whole pack)
-  const pq = []; let pActive = 0;
-  const pump2 = () => { while (pActive < 1 && pq.length) { pActive++; pq.shift()().finally(() => { pActive--; pump2(); }); } };
+  // idx -> { started, p: Promise<Uint8Array> } (whole pack prefetched in the background, one at a time, lowest priority).
+  // The queue pauses while the ring on screen is still streaming, so prefetch never competes with what the user looks at.
+  const packs = new Map();
+  const pq = []; let pActive = 0, pPaused = false;
+  const pump2 = () => { while (!pPaused && pActive < 1 && pq.length) { pActive++; pq.shift()().finally(() => { pActive--; pump2(); }); } };
+  // A prefetch keeps its chunks as they arrive; if the user picks that ring meanwhile, loadModel replays the chunks it has
+  // and follows the rest live (no waiting for the whole file). A prefetch of some other ring is cancelled and re-queued.
   function prefetchModel(idx) {
     if (prefetched.has(idx) || !RING_MODELS[idx]) return; prefetched.add(idx);
-    let go; const pr = new Promise((res) => (go = res)).then(() => fetch(packUrl(idx), { priority: "low" })).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? new Uint8Array(b) : null)).catch(() => null);
-    packs.set(idx, pr); pq.push(() => (go(), pr)); pump2();
+    const ent = { idx, started: false, done: false, chunks: [], subs: new Set(), ctl: new AbortController() };
+    ent.job = () => {
+      ent.started = true;
+      return fetch(packUrl(idx), { priority: "low", signal: ent.ctl.signal }).then(async (r) => {
+        if (!r.ok) throw new Error("pack " + r.status);
+        const rd = r.body.getReader();
+        for (;;) { const { done, value } = await rd.read(); if (done) break; ent.chunks.push(value); ent.subs.forEach((f) => f(value)); }
+        ent.done = true; ent.subs.forEach((f) => f(null));
+      }).catch(() => { ent.failed = true; ent.subs.forEach((f) => f(null)); if (!ent.claimed) { packs.delete(idx); prefetched.delete(idx); } });
+    };
+    packs.set(idx, ent); pq.push(ent.job); pump2();
+  }
+  function cancelPrefetchExcept(idx) {
+    packs.forEach((ent, k) => {
+      if (k === idx || !ent.started || ent.done) return;
+      ent.ctl.abort(); packs.delete(k); prefetched.delete(k); // re-queued later by prefetchModel
+    });
   }
   const pad = (i) => String(i).padStart(3, "0");
+  // front views of all models in one small file (~340 KB desktop, ~170 KB phone): picking another ring shows it at once
+  let fronts = null, frontsP = null;
+  function loadFronts() {
+    if (frontsP) return frontsP;
+    frontsP = fetch(base + "fronts-" + TIER + ".pack").then((r) => (r.ok ? r.arrayBuffer() : null)).then((ab) => {
+      if (!ab) return;
+      const u = new Uint8Array(ab), hl = u[0] | (u[1] << 8) | (u[2] << 16) | (u[3] << 24);
+      const ix = JSON.parse(new TextDecoder().decode(u.subarray(4, 4 + hl))), m = new Map();
+      for (const [k, kind, off, n] of ix) { const o = m.get(k) || {}; o[kind] = u.subarray(4 + hl + off, 4 + hl + off + n); m.set(k, o); }
+      fronts = m;
+    }).catch(() => {});
+    return frontsP;
+  }
   // upload queue: one texture per animation frame so the main thread never stalls
   const upq = [];
   let sized = false;
@@ -127,12 +159,12 @@ export function createRingSpin(cv, opts = {}) {
   const delq = [];
   const freeBank = (bk) => { if (!bk) return; bk.dead = true; bk.frames.forEach((f) => f && delq.push(f.b, f.m)); bk.frames = []; };
   const drainDel = (n) => { for (let i = 0; i < n && delq.length; i++) gl.deleteTexture(delq.pop()); };
-  let cur = null, inc = null, fade = 0, fadeStart = 0, fadeDur = 300;
+  let cur = null, inc = null, fade = 0, fadeStart = 0, fadeDur = 300, fromPos = 0;
 
   function loadModel(idx) {
     if (inc && inc.ready) { freeBank(cur); cur = inc; inc = null; } // switching again mid-fade: finish the swap instantly
     if (inc) freeBank(inc);
-    const bk = inc = { waitFull: !!cur, full: false, idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
+    const bk = inc = { waitFull: false, full: false, seen: new Set(), idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
     api.model = idx;
     // the pack streams frames in spin order from the front view (like a video): bk.run = frames ready in a row from F0,
     // bk.t0 = when the first one arrived (to measure how fast frames keep coming)
@@ -146,7 +178,7 @@ export function createRingSpin(cv, opts = {}) {
         if (!bk.t0) bk.t0 = performance.now();
         while (bk.run < N && bk.frames[(F0 + bk.run) % N]) bk.run++;
         if (i === F0 && !bk.waitFull) onFirstLevel(bk);
-        if (bk.loaded === N) { bk.full = true; prefetched.add(bk.idx); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j)), 400); }
+        if (bk.loaded === N) { bk.full = true; prefetched.add(bk.idx); loadFronts(); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j)), 400); }
         api.onProgress && api.onProgress(bk.loaded / N, bk.idx);
       }
     };
@@ -164,7 +196,8 @@ export function createRingSpin(cv, opts = {}) {
     const slot = () => (active < 8 ? (active++, Promise.resolve()) : new Promise((r) => waiting.push(r)));
     const free = () => { const w = waiting.shift(); w ? w() : active--; };
     const emit = async (bytes, i, kind) => {
-      if (i % step || bk.dead) return;
+      if (i % step || bk.dead || bk.seen.has(kind + i)) return;
+      bk.seen.add(kind + i);
       await slot();
       try {
         if (bk.dead) return;
@@ -176,6 +209,9 @@ export function createRingSpin(cv, opts = {}) {
     };
     let buf = new Uint8Array(1 << 20), len = 0, index = null, start = 0, e = 0;
     const jobs = [];
+    // switching: the new ring's front view is already in memory, show it right away while its pack streams in
+    const fr = cur && fronts && fronts.get(idx);
+    if (fr) jobs.push(emit(fr.b, FRONT, "b"), emit(fr.m, FRONT, "m"));
     const feed = () => {
       if (!index && len >= 4) {
         const hl = buf[0] | (buf[1] << 8) | (buf[2] << 16) | (buf[3] << 24);
@@ -192,9 +228,19 @@ export function createRingSpin(cv, opts = {}) {
     };
     return (async () => {
       try {
-        const pre = packs.get(idx) && (await packs.get(idx));
-        if (pre) { buf = pre; len = pre.length; feed(); }
-        else {
+        // prefetched or in flight: replay its chunks and follow the rest live; still queued: drop it and stream it now
+        let ent = packs.get(idx);
+        if (ent && !ent.started) { const q = pq.indexOf(ent.job); if (q >= 0) pq.splice(q, 1); packs.delete(idx); ent = null; }
+        pPaused = true; cancelPrefetchExcept(idx);
+        if (ent && !ent.failed) {
+          ent.claimed = true;
+          await new Promise((res) => {
+            const on = (c) => { if (bk.dead || c === null) { ent.subs.delete(on); res(); } else push(c); };
+            ent.chunks.forEach((c) => push(c));
+            if (ent.done || ent.failed) res(); else ent.subs.add(on);
+          });
+          if (ent.failed && !bk.dead) throw new Error("prefetch failed");
+        } else {
           const early = window.__ringPack && window.__ringPack.url === new URL(packUrl(idx), location.href).href ? window.__ringPack.res : null;
           if (early) window.__ringPack = null;
           const r = await (early || fetch(packUrl(idx))); if (!r.ok) throw new Error("pack " + r.status);
@@ -204,12 +250,16 @@ export function createRingSpin(cv, opts = {}) {
         }
         await Promise.all(jobs);
         packs.delete(idx); // decoded textures are on the GPU now; keep no second copy
+        if (!bk.dead) { pPaused = false; pump2(); }
       } catch (err) { bk.errors = (bk.errors || 0) + 1; }
     })();
   }
   function onFirstLevel(bk) {
     if (bk.dead || bk !== inc) return;
-    bk.ready = true; fade = 0; fadeStart = performance.now(); fadeDur = cur ? 300 : 450;
+    bk.ready = true; fade = 0; fadeStart = performance.now(); fadeDur = cur ? 350 : 450;
+    // the old ring holds where it is and fades out, the new one fades in facing the front, still; it starts turning on
+    // its own as soon as its stream is safely ahead
+    if (cur) { fromPos = ((st.frame % N) + N) % N; st.frame = bk.F0; vel = 0; cadence = false; target = null; tick = 0; }
     api.onReady && api.onReady(bk.idx);
     if (!running) { kick(); }
   }
@@ -267,8 +317,8 @@ export function createRingSpin(cv, opts = {}) {
     const pos = ((st.frame % N) + N) % N;
     if (inc && inc.ready) {
       const f = Math.min(1, (now - fadeStart) / fadeDur), e = f * f * (3 - 2 * f);
-      if (cur) drawBank(cur, pos, 1);
-      drawBank(inc, pos, cur ? e : e);
+      if (cur) drawBank(cur, fromPos, 1);
+      drawBank(inc, pos, e);
       if (f >= 1) { freeBank(cur); cur = inc; inc = null; }
     } else if (cur) drawBank(cur, pos, 1);
   }
@@ -301,7 +351,8 @@ export function createRingSpin(cv, opts = {}) {
       const goal = st.spin && full ? AUTO_V : 0; vel = goal + (vel - goal) * Math.exp(-dt / 500);
       // while streaming, never run onto frames that have not arrived yet
       const ahead = cur && !cur.full ? ((cur.F0 + cur.run - 1 - st.frame) % N + N) % N : N;
-      st.frame += Math.max(0, Math.min(vel * dt, ahead - 1));
+      const d = vel * dt;
+      st.frame += cur && !cur.full ? Math.max(0, Math.min(d, ahead - 1)) : d;
       if (goal && Math.abs(vel - goal) < goal * 0.04) { cadence = true; tick = 0; st.frame = Math.round(st.frame); vel = goal; }
     }
     drainDel(6);
@@ -335,7 +386,7 @@ export function createRingSpin(cv, opts = {}) {
   tween(-1);
   Object.assign(api, {
     loadModel,
-    prefetch: prefetchModel,
+    prefetch: (i) => { loadFronts(); prefetchModel(i); },
     set(p) { Object.assign(st, p); if (!running) { tween(-1); draw(); } },
     setSpin(on) { st.spin = !!on && !reduced; },
     setFrame(f) { st.frame = f; vel = 0; if (!running) draw(); },

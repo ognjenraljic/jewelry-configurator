@@ -61,6 +61,18 @@ def pack(n, tier):
         f.write(len(head).to_bytes(4, "little")); f.write(head); [f.write(b) for b in blobs]
 
 
+def fronts(tier):
+    """Front view (frame 137) of every model in one small file, same pack format, index entries [model, kind, off, len]."""
+    idx, blobs, off = [], [], 0
+    for n in range(1, 9):
+        for kind, name in (("b", f"{FRONT:03d}.webp"), ("m", f"m{FRONT:03d}.webp")):
+            data = open(os.path.join(OUT, str(n), tier, name), "rb").read()
+            idx.append([n - 1, kind, off, len(data)]); blobs.append(data); off += len(data)
+    head = json.dumps(idx, separators=(",", ":")).encode()
+    with open(os.path.join(OUT, f"fronts-{tier}.pack"), "wb") as f:
+        f.write(len(head).to_bytes(4, "little")); f.write(head); [f.write(b) for b in blobs]
+
+
 if __name__ == "__main__":
     if "--pack-only" not in sys.argv:
         with ThreadPoolExecutor(8) as ex:
@@ -68,6 +80,8 @@ if __name__ == "__main__":
     for n in range(1, 9):
         for tier in TIERS:
             pack(n, tier)
+    for tier in TIERS:
+        fronts(tier)
     for n in range(1, 9):
         p = os.path.join(OUT, str(n))
         for tier in TIERS:
