@@ -42,16 +42,15 @@ def jobs():
         im.save(os.path.join(out, "thumb.webp"), quality=84, method=6)
 
 
-def lvl(i, front=137):
-    if i == front: return -1
-    return 0 if i % 16 == 0 else 1 if i % 8 == 0 else 2 if i % 4 == 0 else 3 if i % 2 == 0 else 4
+FRONT = 137
 
 
 def pack(n, tier):
-    """One file per model and tier: [4-byte header length][JSON index][webp bytes...], front view first, then coarse to fine,
-    so the browser makes 1 request instead of 288 and decodes each frame as soon as its bytes arrive."""
+    """One file per model and tier: [4-byte header length][JSON index][webp bytes...]. Frames in spin order starting at the
+    front view (137, 138 ... 143, 0 ... 136), like a video stream: the ring can start turning while the rest still downloads,
+    every frame it shows is already full quality. 1 request instead of 288, each frame decoded as soon as its bytes arrive."""
     d = os.path.join(OUT, str(n), tier)
-    order = sorted(range(144), key=lambda i: (lvl(i), i))
+    order = [(FRONT + k) % 144 for k in range(144)]
     idx, blobs, off = [], [], 0
     for i in order:
         for kind, name in (("b", f"{i:03d}.webp"), ("m", f"m{i:03d}.webp")):

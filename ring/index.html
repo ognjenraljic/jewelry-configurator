@@ -17,6 +17,22 @@
     <a class="scene-brand" href="../">Northline<small>Jewelers</small></a>
     <div class="scene-name" id="sceneName"></div>
     <div class="scene-stage"><canvas class="ring-canvas" id="cv"></canvas></div>
+    <script>
+    // Start downloading the ring right away, before the JS modules load (ring-spin.js picks this response up).
+    // Same tier rule as ring-spin.js: phones 540 px, desktop 900 px unless the canvas is small.
+    (function () {
+      try {
+        var cv = document.getElementById("cv");
+        var coarse = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
+        var w = (cv.clientHeight ? Math.min(cv.clientWidth, cv.clientHeight * 0.8) : cv.clientWidth) || 800;
+        var sz = Math.min(coarse ? 540 : 900, Math.max(540, Math.ceil(w * Math.min(1.5, window.devicePixelRatio || 1) / 60) * 60));
+        var m = +(new URLSearchParams(location.hash.slice(1)).get("m") || 0);
+        if (!(m >= 0 && m <= 7)) m = 0;
+        var url = new URL("../assets/rings/" + (m + 1) + "/" + (sz > 600 ? "l" : "s") + ".pack", location.href).href;
+        window.__ringPack = { url: url, res: fetch(url) };
+      } catch (e) {}
+    })();
+    </script>
     <div class="scene-hint" id="hint">Drag to turn</div>
     <div class="progress" id="progress"><i></i></div>
   </section>

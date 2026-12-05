@@ -3,12 +3,13 @@
 //
 //   const spin = createRingSpin(canvas, { base: "../assets/rings/" });
 //   spin.set({ band: 0, head: -1, gem: 0, pave: -1 });   // indexes into SPIN_METALS / SPIN_GEMS; head -1 = same as band; pave -1 = same as center
-//   spin.loadModel(i);                                    // progressive: every 16th frame first, then 8th, 4th, 2nd, all
+//   spin.loadModel(i);                                    // streamed: one pack per model, frames in spin order from the front
 //   spin.onProgress = (p) => ...; spin.onReady = () => ...;
 //
-// Smoothness: frames decode off the main thread (createImageBitmap), textures upload one per animation frame, the shader
-// cross-fades the two nearest LOADED frames (so spinning starts after the first 9 frames and never skips), switching models
-// keeps the old ring turning until the new one has its first level, then cross-fades. The loop stops when off screen.
+// Smoothness: frames decode off the main thread (createImageBitmap) and are shown crisp at an even 30 fps cadence. The pack
+// streams in spin order from the front view, so the first ring starts turning as soon as the download is sure to stay ahead
+// (never a missing or blurred frame). Switching models keeps the old ring turning until the new one is complete, then
+// cross-fades. The loop stops when off screen.
 
 export const RING_MODELS = [
   { dir: "1/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "1.5 ct", pave: true },
@@ -133,24 +134,26 @@ export function createRingSpin(cv, opts = {}) {
     if (inc) freeBank(inc);
     const bk = inc = { waitFull: !!cur, full: false, idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
     api.model = idx;
-    const F0 = Math.round(FRONT / step); // the front view comes first, so the still shown while loading is the right one
-    const lvl = (i) => { if (i === F0) return -1; const k = i * step; return k % 16 === 0 ? 0 : k % 8 === 0 ? 1 : k % 4 === 0 ? 2 : k % 2 === 0 ? 3 : 4; };
-    const order = [...Array(N).keys()].sort((a, b) => lvl(a) - lvl(b) || a - b);
-    const first = order.filter((i) => lvl(i) <= 0).length;
-    let firstDone = 0;
+    // the pack streams frames in spin order from the front view (like a video): bk.run = frames ready in a row from F0,
+    // bk.t0 = when the first one arrived (to measure how fast frames keep coming)
+    const F0 = Math.round(FRONT / step);
+    bk.F0 = F0; bk.run = 0; bk.t0 = 0;
     const commit = (i, key, tex) => {
       if (bk.dead) { gl.deleteTexture(tex); return; }
       const p = bk.part[i] || (bk.part[i] = {}); p[key] = tex;
       if (p.b && p.m) {
         bk.frames[i] = p; bk.part[i] = null; bk.loaded++;
-        if (lvl(i) <= 0 && ++firstDone === first && !bk.waitFull) onFirstLevel(bk);
+        if (!bk.t0) bk.t0 = performance.now();
+        while (bk.run < N && bk.frames[(F0 + bk.run) % N]) bk.run++;
+        if (i === F0 && !bk.waitFull) onFirstLevel(bk);
         if (bk.loaded === N) { bk.full = true; prefetched.add(bk.idx); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j)), 400); }
         api.onProgress && api.onProgress(bk.loaded / N, bk.idx);
       }
     };
     const up = (i, key, img) => new Promise((res) => upq.push(() => {
       if (!bk.dead) {
-        if (!sized) { sized = true; cv.width = img.width; cv.height = Math.round(img.width * 1.25); gl.viewport(0, 0, cv.width, cv.height); }
+        if (!sized && key === "b") { sized = true; cv.width = img.width;  // size from a frame, never from a (half size) mask
+          cv.height = Math.round(img.width * 1.25); gl.viewport(0, 0, cv.width, cv.height); }
         commit(i, key, mkTex(img));
       }
       img.close?.(); res();
@@ -192,7 +195,9 @@ export function createRingSpin(cv, opts = {}) {
         const pre = packs.get(idx) && (await packs.get(idx));
         if (pre) { buf = pre; len = pre.length; feed(); }
         else {
-          const r = await fetch(packUrl(idx)); if (!r.ok) throw new Error("pack " + r.status);
+          const early = window.__ringPack && window.__ringPack.url === new URL(packUrl(idx), location.href).href ? window.__ringPack.res : null;
+          if (early) window.__ringPack = null;
+          const r = await (early || fetch(packUrl(idx))); if (!r.ok) throw new Error("pack " + r.status);
           prefetched.add(idx);
           const rd = r.body.getReader();
           for (;;) { const { done, value } = await rd.read(); if (done || bk.dead) { if (bk.dead) rd.cancel(); break; } push(value); }
@@ -267,24 +272,41 @@ export function createRingSpin(cv, opts = {}) {
       if (f >= 1) { freeBank(cur); cur = inc; inc = null; }
     } else if (cur) drawBank(cur, pos, 1);
   }
+  // Start turning before the download ends only when it is safe: frames arrive faster than the spin uses them, or what is
+  // still missing arrives before the spin gets there. 30 frames per second are shown; keep a 10 frame safety margin.
+  function streamOk(bk, now) {
+    if (bk.streamOk) return true;
+    if (!bk.t0 || bk.run < 16) return false;
+    const rate = bk.run / Math.max(1, now - bk.t0), show = 30 / 1000; // frames per ms
+    const ok = (N - bk.run) / rate <= (bk.run - 10) / show;
+    if (ok) bk.streamOk = true;
+    return ok;
+  }
   function loop(now) {
     const dt = Math.min(now - last, 50); last = now;
     if (dt > 4 && dt < 40) vsync += (dt - vsync) * 0.05; // display refresh estimate (60/90/120 Hz)
     // the ring only auto-spins once every frame is loaded (before that: crisp still, drag works)
-    const full = inc && inc.ready ? inc.full : !!(cur && cur.full);
+    const full = inc && inc.ready ? inc.full : !!(cur && (cur.full || streamOk(cur, now)));
     if (dragging) { cadence = false; if (target !== null) st.frame += (target - st.frame) * (1 - Math.exp(-dt / 45)); }
     else if (cadence && st.spin && full) {
       // steady spin: each rendered frame shown crisp for the same number of screen refreshes (even 30 fps cadence),
       // no cross-fade ghosting, no uneven 2-3-2-3 holds
-      if (++tick >= Math.max(1, Math.round(1000 / 30 / vsync))) { tick = 0; st.frame = Math.round(st.frame) + 1; }
+      // while still streaming, the next frame must already be on the GPU; if the network stalls, hold the crisp frame
+      if (++tick >= Math.max(1, Math.round(1000 / 30 / vsync))) {
+        const nx = (Math.round(st.frame) + 1) % N;
+        if (cur.full || cur.frames[nx]) { tick = 0; st.frame = Math.round(st.frame) + 1; }
+      }
     } else {
       cadence = false;
-      const goal = st.spin && full ? AUTO_V : 0; vel = goal + (vel - goal) * Math.exp(-dt / 500); st.frame += vel * dt;
+      const goal = st.spin && full ? AUTO_V : 0; vel = goal + (vel - goal) * Math.exp(-dt / 500);
+      // while streaming, never run onto frames that have not arrived yet
+      const ahead = cur && !cur.full ? ((cur.F0 + cur.run - 1 - st.frame) % N + N) % N : N;
+      st.frame += Math.max(0, Math.min(vel * dt, ahead - 1));
       if (goal && Math.abs(vel - goal) < goal * 0.04) { cadence = true; tick = 0; st.frame = Math.round(st.frame); vel = goal; }
     }
     drainDel(6);
     // while the first ring loads it stands still, so upload fast; while a ring spins, at most 3 per frame
-    for (let n = cur && cur.full ? 3 : 12; n > 0 && upq.length; n--) upq.shift()();
+    for (let n = cur && (cur.full || vel !== 0) ? 3 : 12; n > 0 && upq.length; n--) upq.shift()();
     st.frame = ((st.frame % N) + N) % N;
     if (target !== null) target = st.frame + ((target - st.frame + N / 2) % N + N) % N - N / 2;
     tween(dt);
