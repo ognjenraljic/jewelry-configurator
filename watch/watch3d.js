@@ -123,7 +123,7 @@ export async function createWatch(canvas, opts = {}) {
   const handMat = new THREE.MeshPhysicalMaterial({ metalness: 1, roughness: 0.22, envMap: studio, envMapIntensity: 2.2 });
   const caseMats = [cPolished, cSatin, cSeat, bezelMat, handMat], braceMats = [bPolished, bSeat];
   const enamel = new THREE.MeshStandardMaterial({ color: 0x14110d, roughness: 0.35, metalness: 0.2, envMap: studio, envMapIntensity: 0.6 });
-  const gemOpts = { color: 0xffffff, metalness: 1, roughness: 0.02, flatShading: true, envMap: gemEnv, envMapIntensity: 1, iridescence: 0.3, iridescenceIOR: 1.8, iridescenceThicknessRange: [200, 480] };
+  const gemOpts = { color: 0xffffff, metalness: 1, roughness: 0.07, flatShading: true, envMap: gemEnv, envMapIntensity: 1, iridescence: 0.3, iridescenceIOR: 1.8, iridescenceThicknessRange: [200, 480] };
   const stoneMats = { bezel: new THREE.MeshPhysicalMaterial(gemOpts), dial: new THREE.MeshPhysicalMaterial(gemOpts), bracelet: new THREE.MeshPhysicalMaterial(gemOpts) };
   const dialMat = new THREE.MeshPhysicalMaterial({ color: DIALS[0].c, roughness: 0.4, metalness: 0.2, map: sunburst(), envMap: studio, envMapIntensity: 0.9, clearcoat: 0.5, clearcoatRoughness: 0.25 });
   const glass = new THREE.ShaderMaterial({
@@ -206,7 +206,7 @@ export async function createWatch(canvas, opts = {}) {
     new THREE.Mesh(lathe([
       [0, -0.47], [1.2, -0.47], [1.42, -0.455], [1.6, -0.42], [1.74, -0.37], [1.82, -0.33], [1.84, -0.28],
       [1.95, -0.26], [2.01, -0.2], [2.04, -0.1], [2.045, 0.0], [2.035, 0.1], [2.0, 0.17], [1.95, 0.215], [1.9, 0.225],
-      [1.66, 0.225], [1.645, 0.2], [1.645, 0.05], [1.6, 0.04], [0, 0.04],
+      [1.66, 0.225], [1.645, 0.2], [1.645, 0.05], [1.6, 0.03], [0, 0.03],
     ]), cPolished),
   ]); caseG.add(parts.case[0]);
   const groove = new THREE.Mesh(new THREE.TorusGeometry(1.875, 0.012, 8, 180), enamel);
@@ -262,7 +262,7 @@ export async function createWatch(canvas, opts = {}) {
 
   // DIAL
   const dialG = new THREE.Group(); watch.add(dialG);
-  const dialDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.64, 1.64, 0.04, 160), cSeat); dialDisc.position.y = 0.02;
+  const dialDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.64, 1.64, 0.045, 160), cSeat); dialDisc.position.y = 0.0225;
   const rehaut = new THREE.Mesh(lathe([[1.36, 0.04], [1.36, 0.075], [1.375, 0.08], [1.64, 0.15], [1.64, 0.04]]), cPolished);
   const dialPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.372, 1.372, 0.048, 160), dialMat); dialPlate.position.y = 0.024;
   dialG.add(dialDisc, rehaut, dialPlate); pick("dial", dialDisc, rehaut, dialPlate);
