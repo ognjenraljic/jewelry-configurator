@@ -24,6 +24,13 @@ export const RING_MODELS = [
   { dir: "10/", title: "Pear cut, six prongs, plain band", short: "Pear, six prongs", ct: "1.5 ct", pave: false },
   { dir: "11/", title: "Cushion halo, pavé band", short: "Cushion halo, pavé", ct: "2 ct", pave: true },
   { dir: "12/", title: "Radiant cut, four prongs, plain band", short: "Radiant, four prongs", ct: "2 ct", pave: false },
+  { dir: "13/", title: "Marquise cut, six prongs, pavé band", short: "Marquise, pavé", ct: "1.5 ct", pave: true },
+  { dir: "14/", title: "Heart cut, six prongs, plain band", short: "Heart, six prongs", ct: "1.5 ct", pave: false },
+  { dir: "15/", title: "Asscher cut, four prongs, pavé band", short: "Asscher, pavé", ct: "2 ct", pave: true },
+  { dir: "16/", title: "Oval cut, four prongs, plain band", short: "Oval, four prongs", ct: "1.5 ct", pave: false },
+  { dir: "17/", title: "Pear halo, pavé band", short: "Pear halo, pavé", ct: "2 ct", pave: true },
+  { dir: "18/", title: "Round bezel, plain band", short: "Round bezel", ct: "1.5 ct", pave: false },
+  { dir: "19/", title: "Round halo, pavé band", short: "Round halo, pavé", ct: "2 ct", pave: true },
 ];
 // color multiplier in linear space: metal F0 / chrome F0 (0.97), same as the render script
 export const SPIN_METALS = [

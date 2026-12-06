@@ -15,7 +15,7 @@ from PIL import Image
 SRC = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else os.path.expanduser("~/Documents/Ignis/projects/jewelrylead/cad-biblioteka/renders/lux")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "rings")
 TIERS = {"l": 900, "s": 540}
-MODELS = ["spin-hd"] + [f"spin-hd-{i}" for i in range(2, 13)]
+MODELS = ["spin-hd"] + [f"spin-hd-{i}" for i in range(2, 20)]
 # --models 9,10 encodes only those (packs and fronts are always rebuilt for all, they are quick)
 ONLY = next((set(int(x) for x in a.split("=", 1)[1].split(",")) for a in sys.argv if a.startswith("--models=")), None)
 
