@@ -1,20 +1,43 @@
-import { createRingSpin, RING_MODELS, SPIN_METALS, SPIN_GEMS } from "../shared/ring-spin.js";
+import { createRingSpin, RING_MODELS, RING_VIEWS, SPIN_METALS, SPIN_GEMS } from "../shared/ring-spin.js";
 import { h, hashState, createStepper, radioGroup, toggle, quoteForm, sceneHelpers } from "../shared/ui.js";
 
-const DEFAULTS = { m: 0, band: 0, head: -1, gem: 0, pave: -1, size: 6 };
-const LIMITS = { m: [0, RING_MODELS.length - 1], band: [0, SPIN_METALS.length - 1], head: [-1, SPIN_METALS.length - 1], gem: [0, SPIN_GEMS.length - 1], pave: [-1, SPIN_GEMS.length - 1], size: [4, 10] };
+const DEFAULTS = { m: 0, band: 0, head: -1, gem: 0, pave: -1, size: 6, v: 0 }; // v: index into RING_VIEWS (0 = 360, 1-2 = hand with intro and drag, 3-4 = hand as a loop)
+const LIMITS = { m: [0, RING_MODELS.length - 1], band: [0, SPIN_METALS.length - 1], head: [-1, SPIN_METALS.length - 1], gem: [0, SPIN_GEMS.length - 1], pave: [-1, SPIN_GEMS.length - 1], size: [4, 10], v: [0, RING_VIEWS.length - 1] };
 const S = hashState.read(DEFAULTS, LIMITS);
 const model = () => RING_MODELS[S.m];
 if (!model().pave) S.pave = -1;
+if (!model().hand) S.v = 0;
+else if (!model().loop && RING_VIEWS[S.v].loop) S.v = RING_VIEWS.findIndex((x) => x.hand === RING_VIEWS[S.v].hand && !x.loop);
 
 const scene = document.getElementById("scene");
 const ui = sceneHelpers(scene);
 const cv = document.getElementById("cv");
 const sceneName = document.getElementById("sceneName");
-const spin = createRingSpin(cv, { base: "../assets/rings/", model: S.m, state: { band: S.band, head: S.head, gem: S.gem, pave: S.pave } });
+const spin = createRingSpin(cv, { base: "../assets/rings/", model: S.m, view: S.v, state: { band: S.band, head: S.head, gem: S.gem, pave: S.pave } });
 spin.onReady = () => cv.classList.add("on");
 spin.onProgress = (p) => ui.progress(p);
-cv.addEventListener("pointerdown", () => ui.hideHint(), { once: true });
+spin.onViewFail = () => { S.v = 0; viewHint(); commit(); };
+// hint under the ring: "Drag to turn" for the 360 view; on a hand it appears only after the intro move and asks for a
+// left or right drag. Each is shown until the first drag in that kind of view.
+const hintEl = document.getElementById("hint");
+const hinted = { spin: false, hand: false };
+const hint = (text, lr) => { hintEl.textContent = text; hintEl.classList.toggle("lr", !!lr); hintEl.classList.toggle("gone", !text); };
+const viewHint = () => (S.v ? hint("") : hint(hinted.spin ? "" : "Drag to turn"));
+spin.onIntroEnd = () => { if (S.v && !hinted.hand) hint("Drag left or right to change angle", true); };
+cv.addEventListener("pointerdown", () => { hinted[S.v ? "hand" : "spin"] = true; hint(""); });
+viewHint();
+
+// view switch under the ring: 360 turntable, or the ring on her or his hand (only for settings that have hand frames).
+// A hand has two ways of showing it, picked in the small switch above: "Try-on motion" (the hand turns by itself while the
+// camera moves in to the ring and back) or "Your angle" (one move in, then the visitor drags left or right).
+const viewsEl = document.getElementById("views");
+const modesEl = document.getElementById("modes");
+const tabOf = (v) => RING_VIEWS[v].hand || 0;                       // 0 = 360, 1 = her hand, 2 = his hand
+const viewFor = (tab, loop) => (tab ? RING_VIEWS.findIndex((x) => x.hand === tab && !!x.loop === loop) : 0);
+let loopMode = !!RING_VIEWS[S.v].loop;
+const goView = (v) => { if (v === S.v) return; S.v = spin.setView(v); ui.progress(0); viewHint(); commit(); };
+const viewGroup = radioGroup(viewsEl, [0, 1, 2].map((tab) => ({ id: tab, node: h("button", { onpointerenter: () => spin.prefetchView(viewFor(tab, loopMode)) }, RING_VIEWS[viewFor(tab, false)].name) })), () => tabOf(S.v), (tab) => goView(viewFor(tab, loopMode)));
+const modeGroup = radioGroup(modesEl, [["Your angle", false], ["Try-on motion", true]].map(([name, loop]) => ({ id: loop, node: h("button", { onpointerenter: () => spin.prefetchView(viewFor(tabOf(S.v), loop)) }, name) })), () => !!RING_VIEWS[S.v].loop, (loop) => { loopMode = loop; goView(viewFor(tabOf(S.v), loop)); });
 
 const dot = (css, gem) => h("span", { class: "sw-dot" + (gem ? " gem" : ""), style: `background:radial-gradient(circle at 35% 30%, ${lighten(css)} 0%, ${css} 55%, ${darken(css)} 100%)` });
 function lighten(c) { return mix(c, 255, 0.45); }
@@ -26,6 +49,8 @@ function commit(opts = {}) {
   hashState.write(S);
   spin.set({ band: S.band, head: S.head, gem: S.gem, pave: S.pave });
   sceneName.replaceChildren(h("b", {}, model().short), `${model().ct} center, ${SPIN_METALS[S.band].name.toLowerCase()}`);
+  viewsEl.hidden = !model().hand; viewGroup.sync();
+  modesEl.hidden = !model().hand || !model().loop || !S.v; modeGroup.sync();
   stepper.refresh();
   summary.sync();
 }
@@ -66,7 +91,9 @@ const steps = [
       })), () => S.m, (i) => {
         if (i === S.m) return;
         S.m = i; if (!model().pave) S.pave = -1;
-        spin.loadModel(i); ui.progress(0); commit();
+        if (!model().hand) S.v = 0;
+        else if (!model().loop && RING_VIEWS[S.v].loop) { loopMode = false; S.v = viewFor(tabOf(S.v), false); }
+        spin.loadModel(i, S.v); ui.progress(0); viewHint(); commit();
       });
     },
   },

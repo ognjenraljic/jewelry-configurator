@@ -7,6 +7,11 @@
   thumb   frame 137 -> assets/rings/<n>/thumb.webp          (240 px wide)
 
 Usage: build_assets.py [SRC_DIR]   (SRC_DIR holds spin-hd, spin-hd-2 ... spin-hd-8)
+
+Ring on a hand (view switch in the configurator, ring_hand.py renders): only those packs are built with
+  build_assets.py --hand=1,5 [--hand-src=DIR]    DIR/female-<n>/ and DIR/male-<n>/ -> assets/rings/<n>/hand-f|hand-m/{l,s}.pack
+Frames 0-70 are the intro move in to the ring, 71-143 the drag range (see HAND_INTRO).
+The same hands as a self-playing loop (ring_hand.py --seq loop): build_assets.py --hand-loop=1 [--hand-loop-src=DIR] -> hand-f-loop|hand-m-loop. Mark the model with hand: true in shared/ring-spin.js.
 """
 import json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +23,19 @@ TIERS = {"l": 900, "s": 540}
 MODELS = ["spin-hd"] + [f"spin-hd-{i}" for i in range(2, 20)]
 # --models 9,10 encodes only those (packs and fronts are always rebuilt for all, they are quick)
 ONLY = next((set(int(x) for x in a.split("=", 1)[1].split(",")) for a in sys.argv if a.startswith("--models=")), None)
+HAND = next((sorted(int(x) for x in a.split("=", 1)[1].split(",")) for a in sys.argv if a.startswith("--hand=")), None)
+HAND_SRC = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--hand-src=")), os.path.expanduser("~/Documents/Ignis/projects/jewelrylead/cad-biblioteka/renders/hand"))
+HAND_VIEWS = {"hand-f": "female", "hand-m": "male"}
+# the same hands as a loop (ring_hand.py --seq loop): --hand-loop=1 [--hand-loop-src=DIR] -> hand-f-loop|hand-m-loop, frames in play order from 0
+LOOP = next((sorted(int(x) for x in a.split("=", 1)[1].split(",")) for a in sys.argv if a.startswith("--hand-loop=")), None)
+LOOP_SRC = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--hand-loop-src=")), os.path.expanduser("~/Documents/Ignis/projects/jewelrylead/cad-biblioteka/renders/hand-loop"))
+LOOP_VIEWS = {"hand-f-loop": "female", "hand-m-loop": "male"}
+# hand frames: 0..HAND_INTRO-1 = cinematic move in to the ring (played once), the rest = close-up turned left to right (dragged).
+# Must match intro in RING_VIEWS (shared/ring-spin.js) and --intro-frames in ring_hand.py. The pack stores the intro first,
+# then the drag range from its middle outwards, so the view can rest on the middle as soon as the intro ends.
+HAND_INTRO = 71
+_mid = (HAND_INTRO + 143) // 2
+HAND_ORDER = list(range(HAND_INTRO)) + sorted(range(HAND_INTRO, 144), key=lambda i: (abs(i - _mid), i))
 
 
 def cwebp(args):
@@ -45,22 +63,38 @@ def jobs():
         im.save(os.path.join(out, "thumb.webp"), quality=84, method=6)
 
 
+def hand_jobs(models, root, views):
+    for n in models:
+        for view, who in views.items():
+            src = os.path.join(root, f"{who}-{n}")
+            if not os.path.isdir(src):
+                print("skip, no frames:", src); continue
+            for tier, w in TIERS.items():
+                to = os.path.join(OUT, str(n), view, tier)
+                os.makedirs(to, exist_ok=True)
+                for i in range(144):
+                    f = f"{i:03d}"
+                    yield ["-q", "80", "-resize", str(w), str(w * 5 // 4), os.path.join(src, f + ".jpg"), "-o", os.path.join(to, f + ".webp")]
+                    yield ["-q", "85", "-sharp_yuv", "-resize", str(w // 2), str(w * 5 // 8), os.path.join(src, "m" + f + ".png"), "-o", os.path.join(to, "m" + f + ".webp")]
+
+
 FRONT = 137
 
 
-def pack(n, tier):
+def pack(n, tier, sub="", front=None, order=None):
     """One file per model and tier: [4-byte header length][JSON index][webp bytes...]. Frames in spin order starting at the
     front view (137, 138 ... 143, 0 ... 136), like a video stream: the ring can start turning while the rest still downloads,
     every frame it shows is already full quality. 1 request instead of 288, each frame decoded as soon as its bytes arrive."""
-    d = os.path.join(OUT, str(n), tier)
-    order = [(FRONT + k) % 144 for k in range(144)]
+    front = FRONT if front is None else front
+    d = os.path.join(OUT, str(n), sub, tier)
+    order = order or [(front + k) % 144 for k in range(144)]
     idx, blobs, off = [], [], 0
     for i in order:
         for kind, name in (("b", f"{i:03d}.webp"), ("m", f"m{i:03d}.webp")):
             data = open(os.path.join(d, name), "rb").read()
             idx.append([i, kind, off, len(data)]); blobs.append(data); off += len(data)
     head = json.dumps(idx, separators=(",", ":")).encode()
-    with open(os.path.join(OUT, str(n), tier + ".pack"), "wb") as f:
+    with open(os.path.join(OUT, str(n), sub, tier + ".pack"), "wb") as f:
         f.write(len(head).to_bytes(4, "little")); f.write(head); [f.write(b) for b in blobs]
 
 
@@ -77,6 +111,18 @@ def fronts(tier):
 
 
 if __name__ == "__main__":
+    if HAND or LOOP:
+        for models, root, views, order in ((HAND, HAND_SRC, HAND_VIEWS, HAND_ORDER), (LOOP, LOOP_SRC, LOOP_VIEWS, None)):
+            if not models: continue
+            with ThreadPoolExecutor(8) as ex:
+                list(ex.map(cwebp, hand_jobs(models, root, views)))
+            for n in models:
+                for view in views:
+                    if os.path.isdir(os.path.join(OUT, str(n), view)):
+                        for tier in TIERS:
+                            pack(n, tier, view, 0, order)
+                            print(n, view, tier, f"pack {os.path.getsize(os.path.join(OUT, str(n), view, tier + '.pack'))/1e6:.1f} MB")
+        sys.exit(0)
     if "--pack-only" not in sys.argv:
         with ThreadPoolExecutor(8) as ex:
             list(ex.map(cwebp, jobs()))

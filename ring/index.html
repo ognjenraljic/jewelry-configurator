@@ -4,17 +4,31 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ring configurator | Northline Jewelers</title>
-<meta name="description" content="Design your engagement ring: choose the setting, metal and stones and see it turn in 360 degrees.">
+<meta name="description" content="Design your engagement ring: choose the setting, metal and stones, see it turn in 360 degrees and on a hand.">
 <meta name="theme-color" content="#080808">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Manrope:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="../shared/app.css">
+<script>
+// Embedded in a store's demo page: ?brand=Store Name replaces "Northline" (text only) and hides the link back to the demo index.
+(function () {
+  var b = (new URLSearchParams(location.search).get("brand") || "").trim().slice(0, 60);
+  if (!b) return;
+  window.__brand = b;
+  document.title = "Ring configurator | " + b;
+  document.addEventListener("DOMContentLoaded", function () {
+    var el = document.getElementById("brand");
+    if (el) { el.firstChild.nodeValue = b; el.querySelector("small").textContent = "Ring configurator"; el.removeAttribute("href"); }
+    var back = document.querySelector("a.back"); if (back) back.hidden = true;
+  });
+})();
+</script>
 </head>
 <body>
 <main class="app">
   <section class="scene" id="scene" aria-label="Ring preview">
-    <a class="scene-brand" href="../">Northline<small>Jewelers</small></a>
+    <a class="scene-brand" id="brand" href="../">Northline<small>Jewelers</small></a>
     <div class="scene-name" id="sceneName"></div>
     <div class="scene-stage"><canvas class="ring-canvas" id="cv"></canvas></div>
     <script>
@@ -26,13 +40,17 @@
         var coarse = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
         var w = (cv.clientHeight ? Math.min(cv.clientWidth, cv.clientHeight * 0.8) : cv.clientWidth) || 800;
         var sz = Math.min(coarse ? 540 : 900, Math.max(540, Math.ceil(w * Math.min(1.5, window.devicePixelRatio || 1) / 60) * 60));
-        var m = +(new URLSearchParams(location.hash.slice(1)).get("m") || 0);
+        var q = new URLSearchParams(location.hash.slice(1));
+        if (+(q.get("v") || 0)) return; // a link to a hand view: ring-spin.js fetches that pack itself
+        var m = +(q.get("m") || 0);
         if (!(m >= 0 && m <= 18)) m = 0;
         var url = new URL("../assets/rings/" + (m + 1) + "/" + (sz > 600 ? "l" : "s") + ".pack", location.href).href;
         window.__ringPack = { url: url, res: fetch(url) };
       } catch (e) {}
     })();
     </script>
+    <div class="scene-modes" id="modes" aria-label="Hand view" hidden></div>
+    <div class="scene-views" id="views" aria-label="View" hidden></div>
     <div class="scene-hint" id="hint">Drag to turn</div>
     <div class="progress" id="progress"><i></i></div>
   </section>

@@ -1,5 +1,6 @@
 // Ring spin: 360 degree turntable from pre-rendered Blender frames. Metal and stone colors are applied live in a WebGL
-// shader using a per-frame mask (R band, G head, B center stone, magenta pave stones).
+// shader using a per-frame mask (R band, G head, B center stone, magenta pave stones). A second kind of view shows the
+// ring on a hand (her or his) that turns as when trying it on: same frames + masks format, see RING_VIEWS.
 //
 //   const spin = createRingSpin(canvas, { base: "../assets/rings/" });
 //   spin.set({ band: 0, head: -1, gem: 0, pave: -1 });   // indexes into SPIN_METALS / SPIN_GEMS; head -1 = same as band; pave -1 = same as center
@@ -12,20 +13,20 @@
 // cross-fades. The loop stops when off screen.
 
 export const RING_MODELS = [
-  { dir: "1/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "1.5 ct", pave: true },
+  { dir: "1/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "1.5 ct", pave: true, hand: true, loop: true },
   { dir: "2/", title: "Round brilliant, four prongs, pavé band", short: "Four prongs, pavé", ct: "2 ct", pave: true },
   { dir: "3/", title: "Round solitaire, six prongs", short: "Solitaire, six prongs", ct: "1 ct", pave: false },
   { dir: "4/", title: "Round solitaire, four prongs", short: "Solitaire, four prongs", ct: "1.5 ct", pave: false },
   { dir: "5/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "2.5 ct", pave: true },
   { dir: "6/", title: "Round solitaire, six prongs", short: "Solitaire, six prongs", ct: "2 ct", pave: false },
-  { dir: "7/", title: "Oval halo, pavé band", short: "Oval halo, pavé", ct: "2 ct", pave: true },
-  { dir: "8/", title: "Emerald cut, bezel, plain band", short: "Emerald cut, bezel", ct: "2 ct", pave: false },
-  { dir: "9/", title: "Princess cut, four prongs, pavé band", short: "Princess, pavé", ct: "1.5 ct", pave: true },
-  { dir: "10/", title: "Pear cut, six prongs, plain band", short: "Pear, six prongs", ct: "1.5 ct", pave: false },
-  { dir: "11/", title: "Cushion halo, pavé band", short: "Cushion halo, pavé", ct: "2 ct", pave: true },
-  { dir: "12/", title: "Radiant cut, four prongs, plain band", short: "Radiant, four prongs", ct: "2 ct", pave: false },
-  { dir: "13/", title: "Marquise cut, six prongs, pavé band", short: "Marquise, pavé", ct: "1.5 ct", pave: true },
-  { dir: "14/", title: "Heart cut, six prongs, plain band", short: "Heart, six prongs", ct: "1.5 ct", pave: false },
+  { dir: "7/", title: "Oval halo, pavé band", short: "Oval halo, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "8/", title: "Emerald cut, bezel, plain band", short: "Emerald cut, bezel", ct: "2 ct", pave: false, hand: true },
+  { dir: "9/", title: "Princess cut, four prongs, pavé band", short: "Princess, pavé", ct: "1.5 ct", pave: true, hand: true },
+  { dir: "10/", title: "Pear cut, six prongs, plain band", short: "Pear, six prongs", ct: "1.5 ct", pave: false, hand: true },
+  { dir: "11/", title: "Cushion halo, pavé band", short: "Cushion halo, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "12/", title: "Radiant cut, four prongs, plain band", short: "Radiant, four prongs", ct: "2 ct", pave: false, hand: true },
+  { dir: "13/", title: "Marquise cut, six prongs, pavé band", short: "Marquise, pavé", ct: "1.5 ct", pave: true, hand: true },
+  { dir: "14/", title: "Heart cut, six prongs, plain band", short: "Heart, six prongs", ct: "1.5 ct", pave: false, hand: true },
   { dir: "15/", title: "Asscher cut, four prongs, pavé band", short: "Asscher, pavé", ct: "2 ct", pave: true },
   { dir: "16/", title: "Oval cut, four prongs, plain band", short: "Oval, four prongs", ct: "1.5 ct", pave: false },
   { dir: "17/", title: "Pear halo, pavé band", short: "Pear halo, pavé", ct: "2 ct", pave: true },
@@ -74,7 +75,23 @@ vec3 paint(sampler2D B, sampler2D M){
 void main(){ gl_FragColor = vec4(enc(mix(paint(B0, M0), paint(B1, M1), t)), alpha); }`;
 
 const FRAMES = 144;
-const FRONT = 137; // frame that looks straight at the ring
+// loop: true = the model also has the hand loop packs (hand-f-loop, hand-m-loop), only then the "Try-on motion" switch shows.
+// Views of a ring: the 360 turntable, or the ring on a hand (same pack format in <model>/<key>/). front = the frame a view
+// starts on. Hand views exist only for models marked hand: true and are not a loop: frames 0..intro-1 are a cinematic
+// camera move from the whole hand in to the ring, played once when the view loads; frames intro..143 are the close-up with
+// the hand turned from left to right, which the user scrubs by dragging. The last intro frame equals the middle frame of
+// that range, so the hand-over is seamless. intro must match HAND_INTRO in tools/build_assets.py and --intro-frames in
+// ring_hand.py.
+export const RING_VIEWS = [
+  { key: "", name: "360°", label: "360 degree view of the ring", front: 137 },
+  { key: "hand-f", name: "On her hand", label: "The ring on a woman's hand, drag left or right to change the angle", front: 0, intro: 71, hand: 1 },
+  { key: "hand-m", name: "On his hand", label: "The ring on a man's hand, drag left or right to change the angle", front: 0, intro: 71, hand: 2 },
+  // the same hands as a loop: the hand turns by itself as when trying the ring on while the camera moves in to the ring
+  // and back out (no intro, plays and drags like the 360 view). hand = which views share one tab in the page.
+  { key: "hand-f-loop", name: "On her hand", label: "The ring on a woman's hand, turning as when trying it on", front: 0, hand: 1, loop: true },
+  { key: "hand-m-loop", name: "On his hand", label: "The ring on a man's hand, turning as when trying it on", front: 0, hand: 2, loop: true },
+];
+const FRONT = RING_VIEWS[0].front; // 360 frame that looks straight at the ring
 
 export function createRingSpin(cv, opts = {}) {
   const base = opts.base || "../assets/rings/";
@@ -83,7 +100,9 @@ export function createRingSpin(cv, opts = {}) {
   const N = Math.floor(FRAMES / step);
   const ROT_MS = opts.rotMs || 4800; // 144 frames at exactly 30 per second (2 refreshes each at 60 Hz)
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const st = { band: 0, head: -1, gem: 0, pave: -1, spin: opts.spin !== false && !reduced, frame: FRONT / step, ...(opts.state || {}) };
+  const viewOk = (idx, v) => (v > 0 && RING_VIEWS[v] && RING_MODELS[idx] && RING_MODELS[idx].hand ? v : 0);
+  const st = { band: 0, head: -1, gem: 0, pave: -1, view: viewOk(opts.model || 0, opts.view || 0), spin: opts.spin !== false && !reduced, frame: 0, ...(opts.state || {}) };
+  st.frame = RING_VIEWS[st.view].front / step;
   const gl = cv.getContext("webgl", { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: "high-performance", preserveDrawingBuffer: !!opts.preserve });
   const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; };
   const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
@@ -96,7 +115,7 @@ export function createRingSpin(cv, opts = {}) {
   gl.clearColor(8 / 255, 8 / 255, 8 / 255, 1);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   cv.setAttribute("role", "img");
-  cv.setAttribute("aria-label", "360 degree view of the ring");
+  cv.setAttribute("aria-label", RING_VIEWS[st.view].label);
 
   const mkTex = (img) => {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -119,7 +138,8 @@ export function createRingSpin(cv, opts = {}) {
   // quiet prefetch of other models into the HTTP cache (desktop only, not on Save-Data), so switching is near instant
   const prefetched = new Set();
   const lowData = coarse || navigator.connection?.saveData;
-  const packUrl = (idx) => base + RING_MODELS[idx].dir + TIER + ".pack";
+  const packUrl = (idx, v = 0) => base + RING_MODELS[idx].dir + (v ? RING_VIEWS[v].key + "/" : "") + TIER + ".pack";
+  const pkey = (idx, v = 0) => v * 1000 + idx; // packs and prefetches are per model and view
   // idx -> { started, p: Promise<Uint8Array> } (whole pack prefetched in the background, one at a time, lowest priority).
   // The queue pauses while the ring on screen is still streaming, so prefetch never competes with what the user looks at.
   const packs = new Map();
@@ -127,23 +147,25 @@ export function createRingSpin(cv, opts = {}) {
   const pump2 = () => { while (!pPaused && pActive < 1 && pq.length) { pActive++; pq.shift()().finally(() => { pActive--; pump2(); }); } };
   // A prefetch keeps its chunks as they arrive; if the user picks that ring meanwhile, loadModel replays the chunks it has
   // and follows the rest live (no waiting for the whole file). A prefetch of some other ring is cancelled and re-queued.
-  function prefetchModel(idx) {
-    if (prefetched.has(idx) || !RING_MODELS[idx]) return; prefetched.add(idx);
+  function prefetchModel(idx, v = st.view) {
+    if (!RING_MODELS[idx] || viewOk(idx, v) !== v) return;
+    const key = pkey(idx, v);
+    if (prefetched.has(key)) return; prefetched.add(key);
     const ent = { idx, started: false, done: false, chunks: [], subs: new Set(), ctl: new AbortController() };
     ent.job = () => {
       ent.started = true;
-      return fetch(packUrl(idx), { priority: "low", signal: ent.ctl.signal }).then(async (r) => {
+      return fetch(packUrl(idx, v), { priority: "low", signal: ent.ctl.signal }).then(async (r) => {
         if (!r.ok) throw new Error("pack " + r.status);
         const rd = r.body.getReader();
         for (;;) { const { done, value } = await rd.read(); if (done) break; ent.chunks.push(value); ent.subs.forEach((f) => f(value)); }
         ent.done = true; ent.subs.forEach((f) => f(null));
-      }).catch(() => { ent.failed = true; ent.subs.forEach((f) => f(null)); if (!ent.claimed) { packs.delete(idx); prefetched.delete(idx); } });
+      }).catch(() => { ent.failed = true; ent.subs.forEach((f) => f(null)); if (!ent.claimed) { packs.delete(key); prefetched.delete(key); } });
     };
-    packs.set(idx, ent); pq.push(ent.job); pump2();
+    packs.set(key, ent); pq.push(ent.job); pump2();
   }
-  function cancelPrefetchExcept(idx) {
+  function cancelPrefetchExcept(key) {
     packs.forEach((ent, k) => {
-      if (k === idx || !ent.started || ent.done) return;
+      if (k === key || !ent.started || ent.done) return;
       ent.ctl.abort(); packs.delete(k); prefetched.delete(k); // re-queued later by prefetchModel
     });
   }
@@ -164,7 +186,7 @@ export function createRingSpin(cv, opts = {}) {
   // upload queue: one texture per animation frame so the main thread never stalls
   const upq = [];
   let sized = false;
-  const api = { state: st, onProgress: null, onReady: null, model: -1 };
+  const api = { state: st, onProgress: null, onReady: null, onViewFail: null, onIntroEnd: null, model: -1 };
 
   // texture deletion is spread over frames (deleting 288 at once stalls the GPU process for a few frames)
   const delq = [];
@@ -172,14 +194,16 @@ export function createRingSpin(cv, opts = {}) {
   const drainDel = (n) => { for (let i = 0; i < n && delq.length; i++) gl.deleteTexture(delq.pop()); };
   let cur = null, inc = null, fade = 0, fadeStart = 0, fadeDur = 300, fromPos = 0;
 
-  function loadModel(idx) {
+  function loadModel(idx, view = st.view) {
     if (inc && inc.ready) { freeBank(cur); cur = inc; inc = null; } // switching again mid-fade: finish the swap instantly
     if (inc) freeBank(inc);
-    const bk = inc = { waitFull: false, full: false, seen: new Set(), idx, dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
-    api.model = idx;
+    const v = viewOk(idx, view), key = pkey(idx, v); // a model without hand frames falls back to the 360 view
+    const bk = inc = { waitFull: false, full: false, seen: new Set(), idx, view: v, intro: RING_VIEWS[v].intro || 0, phase: "intro", dir: base + RING_MODELS[idx].dir, frames: new Array(N), part: new Array(N), loaded: 0, ready: false, dead: false };
+    api.model = idx; st.view = v;
+    cv.setAttribute("aria-label", RING_VIEWS[v].label);
     // the pack streams frames in spin order from the front view (like a video): bk.run = frames ready in a row from F0,
     // bk.t0 = when the first one arrived (to measure how fast frames keep coming)
-    const F0 = Math.round(FRONT / step);
+    const F0 = Math.round(RING_VIEWS[v].front / step);
     bk.F0 = F0; bk.run = 0; bk.t0 = 0;
     const commit = (i, key, tex) => {
       if (bk.dead) { gl.deleteTexture(tex); return; }
@@ -189,7 +213,7 @@ export function createRingSpin(cv, opts = {}) {
         if (!bk.t0) bk.t0 = performance.now();
         while (bk.run < N && bk.frames[(F0 + bk.run) % N]) bk.run++;
         if (i === F0 && !bk.waitFull) onFirstLevel(bk);
-        if (bk.loaded === N) { bk.full = true; prefetched.add(bk.idx); loadFronts(); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j)), 400); }
+        if (bk.loaded === N) { bk.full = true; prefetched.add(key); loadFronts(); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j, v)), 400); }
         api.onProgress && api.onProgress(bk.loaded / N, bk.idx);
       }
     };
@@ -221,7 +245,7 @@ export function createRingSpin(cv, opts = {}) {
     let buf = new Uint8Array(1 << 20), len = 0, index = null, start = 0, e = 0;
     const jobs = [];
     // switching: the new ring's front view is already in memory, show it right away while its pack streams in
-    const fr = cur && fronts && fronts.get(idx);
+    const fr = v === 0 && cur && fronts && fronts.get(idx);
     if (fr) jobs.push(emit(fr.b, FRONT, "b"), emit(fr.m, FRONT, "m"));
     const feed = () => {
       if (!index && len >= 4) {
@@ -240,9 +264,9 @@ export function createRingSpin(cv, opts = {}) {
     return (async () => {
       try {
         // prefetched or in flight: replay its chunks and follow the rest live; still queued: drop it and stream it now
-        let ent = packs.get(idx);
-        if (ent && !ent.started) { const q = pq.indexOf(ent.job); if (q >= 0) pq.splice(q, 1); packs.delete(idx); ent = null; }
-        pPaused = true; cancelPrefetchExcept(idx);
+        let ent = packs.get(key);
+        if (ent && !ent.started) { const q = pq.indexOf(ent.job); if (q >= 0) pq.splice(q, 1); packs.delete(key); ent = null; }
+        pPaused = true; cancelPrefetchExcept(key);
         if (ent && !ent.failed) {
           ent.claimed = true;
           await new Promise((res) => {
@@ -252,17 +276,26 @@ export function createRingSpin(cv, opts = {}) {
           });
           if (ent.failed && !bk.dead) throw new Error("prefetch failed");
         } else {
-          const early = window.__ringPack && window.__ringPack.url === new URL(packUrl(idx), location.href).href ? window.__ringPack.res : null;
+          const early = window.__ringPack && window.__ringPack.url === new URL(packUrl(idx, v), location.href).href ? window.__ringPack.res : null;
           if (early) window.__ringPack = null;
-          const r = await (early || fetch(packUrl(idx))); if (!r.ok) throw new Error("pack " + r.status);
-          prefetched.add(idx);
+          const r = await (early || fetch(packUrl(idx, v))); if (!r.ok) throw new Error("pack " + r.status);
+          prefetched.add(key);
           const rd = r.body.getReader();
           for (;;) { const { done, value } = await rd.read(); if (done || bk.dead) { if (bk.dead) rd.cancel(); break; } push(value); }
         }
         await Promise.all(jobs);
-        packs.delete(idx); // decoded textures are on the GPU now; keep no second copy
+        packs.delete(key); // decoded textures are on the GPU now; keep no second copy
         if (!bk.dead) { pPaused = false; pump2(); }
-      } catch (err) { bk.errors = (bk.errors || 0) + 1; }
+      } catch (err) {
+        bk.errors = (bk.errors || 0) + 1;
+        // a hand view whose pack is missing or broken: back to the 360 view, the page is told so its switch follows
+        if (v > 0 && !bk.dead && !bk.loaded) {
+          pPaused = false;
+          if (cur && cur.idx === idx && !cur.view) { freeBank(bk); if (inc === bk) inc = null; st.view = 0; cv.setAttribute("aria-label", RING_VIEWS[0].label); pump2(); }
+          else loadModel(idx, 0);
+          api.onViewFail && api.onViewFail(v);
+        }
+      }
     })();
   }
   function onFirstLevel(bk) {
@@ -308,8 +341,9 @@ export function createRingSpin(cv, opts = {}) {
   };
   // While spinning: even cross-fade of neighbouring frames (no hold on a frame, that looked like stutter).
   // At rest or dragged slowly: crisp, so two frames are not visible on top of each other.
+  const handView = () => !!(cur && cur.view);
   const ease = (t, span) => {
-    if (span > 1 || (Math.abs(vel) > AUTO_V * 0.5 && !dragging)) return t;
+    if (span > 1 || (Math.abs(vel) > AUTO_V * 0.5 && !dragging && !handView())) return t;
     const w = 0.16, x = Math.min(1, Math.max(0, (t - 0.5 + w / 2) / w)); return x * x * (3 - 2 * x);
   };
   function drawBank(bk, pos, alpha) {
@@ -343,12 +377,46 @@ export function createRingSpin(cv, opts = {}) {
     if (ok) bk.streamOk = true;
     return ok;
   }
+  // Hand view: the intro (frames 0..intro-1) plays once at 30 per second, then the view rests on the middle of the drag
+  // range and the user scrubs it. Nothing wraps around and nothing spins on its own.
+  function handStep(bk, dt, now) {
+    const lo = bk.intro, hi = N - 1, mid = Math.round((lo + hi) / 2);
+    cadence = false;
+    if (bk.phase === "intro") {
+      const f = Math.round(st.frame);
+      // done at the last intro frame, or at once on a press or with reduced motion; the middle frame must be on the GPU
+      if ((reduced || dragging || f >= lo - 1) && bk.frames[mid]) {
+        bk.phase = "drag"; bk.dlo = bk.dhi = mid; st.frame = mid; vel = 0; tick = 0; if (dragging) target = mid;
+        api.onIntroEnd && api.onIntroEnd(bk.view);
+        return;
+      }
+      if (reduced || f >= lo - 1) return;
+      // start once the intro frames arrive faster than they are shown, after a short hold on the wide shot
+      if (!bk.go) {
+        const rate = bk.run / Math.max(1, now - bk.t0);
+        if (bk.t0 && (bk.run >= lo || (bk.run >= 16 && (lo - bk.run) / rate <= (bk.run - 10) / 0.03))) bk.go = now + 450;
+        return;
+      }
+      if (now < bk.go) return;
+      if (++tick >= Math.max(1, Math.round(1000 / 30 / vsync))) { tick = 0; if (bk.frames[f + 1]) st.frame = f + 1; }
+      return;
+    }
+    // the drag range grows from the middle as its frames arrive (the pack stores them middle first)
+    while (bk.dlo > lo && bk.frames[bk.dlo - 1]) bk.dlo--;
+    while (bk.dhi < hi && bk.frames[bk.dhi + 1]) bk.dhi++;
+    if (dragging) { if (target !== null) { target = Math.min(bk.dhi, Math.max(bk.dlo, target)); st.frame += (target - st.frame) * (1 - Math.exp(-dt / 45)); } }
+    else if (vel) { st.frame += vel * dt; vel *= Math.exp(-dt / 260); if (Math.abs(vel) < 0.0004) vel = 0; }
+    if (st.frame <= bk.dlo) { st.frame = bk.dlo; vel = 0; } else if (st.frame >= bk.dhi) { st.frame = bk.dhi; vel = 0; }
+  }
+  const active = () => (inc && inc.ready ? inc : cur);
   function loop(now) {
     const dt = Math.min(now - last, 50); last = now;
     if (dt > 4 && dt < 40) vsync += (dt - vsync) * 0.05; // display refresh estimate (60/90/120 Hz)
     // the ring only auto-spins once every frame is loaded (before that: crisp still, drag works)
     const full = inc && inc.ready ? inc.full : !!(cur && (cur.full || streamOk(cur, now)));
-    if (dragging) { cadence = false; if (target !== null) st.frame += (target - st.frame) * (1 - Math.exp(-dt / 45)); }
+    const act = active(), hv = !!(act && act.intro);
+    if (hv) handStep(act, dt, now);
+    else if (dragging) { cadence = false; if (target !== null) st.frame += (target - st.frame) * (1 - Math.exp(-dt / 45)); }
     else if (cadence && st.spin && full) {
       // steady spin: each rendered frame shown crisp for the same number of screen refreshes (even 30 fps cadence),
       // no cross-fade ghosting, no uneven 2-3-2-3 holds
@@ -364,13 +432,13 @@ export function createRingSpin(cv, opts = {}) {
       const ahead = cur && !cur.full ? ((cur.F0 + cur.run - 1 - st.frame) % N + N) % N : N;
       const d = vel * dt;
       st.frame += cur && !cur.full ? Math.max(0, Math.min(d, ahead - 1)) : d;
-      if (goal && Math.abs(vel - goal) < goal * 0.04) { cadence = true; tick = 0; st.frame = Math.round(st.frame); vel = goal; }
+      if (goal && (handView() || Math.abs(vel - goal) < goal * 0.04)) { cadence = true; tick = 0; st.frame = Math.round(st.frame); vel = goal; }
     }
     drainDel(6);
     // while the first ring loads it stands still, so upload fast; while a ring spins, at most 3 per frame
     for (let n = cur && (cur.full || vel !== 0) ? 3 : 12; n > 0 && upq.length; n--) upq.shift()();
     st.frame = ((st.frame % N) + N) % N;
-    if (target !== null) target = st.frame + ((target - st.frame + N / 2) % N + N) % N - N / 2;
+    if (target !== null && !hv) target = st.frame + ((target - st.frame + N / 2) % N + N) % N - N / 2;
     tween(dt);
     draw(now);
     raf = requestAnimationFrame(loop);
@@ -390,7 +458,9 @@ export function createRingSpin(cv, opts = {}) {
 
   const pxPerFrame = () => cv.clientWidth / N * 1.6 * step;
   const down = (e) => { dragging = true; target = st.frame; lastX = e.clientX; lastT = performance.now(); dragV = 0; cv.setPointerCapture?.(e.pointerId); cv.style.cursor = "grabbing"; };
-  const move = (e) => { if (!dragging) return; const now = performance.now(), df = -(e.clientX - lastX) / pxPerFrame(); target += df; dragV = dragV * 0.6 + (df / Math.max(1, now - lastT)) * 0.4; lastX = e.clientX; lastT = now; };
+  // hand view: the whole left to right range fits in most of the canvas width, and the ring follows the finger
+  const dragFrames = (dx) => { const a = active(); return a && a.intro ? dx / (cv.clientWidth * 0.85 / (N - 1 - a.intro)) : -dx / pxPerFrame(); };
+  const move = (e) => { if (!dragging) return; const now = performance.now(), df = dragFrames(e.clientX - lastX); target += df; dragV = dragV * 0.6 + (df / Math.max(1, now - lastT)) * 0.4; lastX = e.clientX; lastT = now; };
   const up = () => { if (!dragging) return; dragging = false; cv.style.cursor = "grab"; if (performance.now() - lastT > 120) dragV = 0; vel = Math.max(-0.08, Math.min(0.08, dragV)); target = null; };
   if (opts.drag !== false) { cv.addEventListener("pointerdown", down); cv.addEventListener("pointermove", move); cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.style.touchAction = "pan-y"; cv.style.cursor = "grab"; }
 
@@ -398,6 +468,9 @@ export function createRingSpin(cv, opts = {}) {
   Object.assign(api, {
     loadModel,
     prefetch: (i) => { loadFronts(); prefetchModel(i); },
+    // index into RING_VIEWS (0 = 360, 1-2 = hand with intro and drag, 3-4 = hand as a loop); cross-fades like a model switch
+    setView(v) { v = viewOk(api.model, v); if (v !== st.view) loadModel(api.model, v); return v; },
+    prefetchView: (v) => prefetchModel(api.model, v),
     set(p) { Object.assign(st, p); if (!running) { tween(-1); draw(); } },
     setSpin(on) { st.spin = !!on && !reduced; },
     setFrame(f) { st.frame = f; vel = 0; if (!running) draw(); },
@@ -406,6 +479,6 @@ export function createRingSpin(cv, opts = {}) {
     destroy() { halt(); clearInterval(pump); io.disconnect(); document.removeEventListener("visibilitychange", onVis); freeBank(cur); freeBank(inc); drainDel(1e6); },
   });
   kick();
-  loadModel(opts.model || 0);
+  loadModel(opts.model || 0, st.view);
   return api;
 }

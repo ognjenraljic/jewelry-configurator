@@ -122,7 +122,7 @@ export function quoteForm(getSummary) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m)) { setErr(email, "Please enter a valid email address."); ok = false; }
     if (p && p.replace(/\D/g, "").length < 7) { setErr(phone, "Please enter a valid phone number or leave it empty."); ok = false; }
     if (!ok) { form.querySelector(".bad input")?.focus(); return; }
-    thanks.replaceChildren(h("h3", {}, `Thank you, ${n.split(" ")[0]}.`), h("p", {}, `Your request for the ${getSummary()} was received. A Northline advisor will be in touch within one business day.`), h("p", { class: "demo" }, "Demo, nothing is sent."));
+    thanks.replaceChildren(h("h3", {}, `Thank you, ${n.split(" ")[0]}.`), h("p", {}, `Your request for the ${getSummary()} was received. ${window.__brand ? `This is how your request would look at ${window.__brand}.` : "A Northline advisor will be in touch within one business day."}`), h("p", { class: "demo" }, "Demo, nothing is sent."));
     thanks.hidden = false; form.hidden = true; thanks.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
   const root = h("div", {}, form, thanks);
