@@ -125,7 +125,7 @@ const steps = [
     skip: () => !model().pave && "Plain band",
     value: paveLabel,
     render(body) {
-      body.append(h("p", { class: "note" }, "The small pavé stones set into the band."));
+      body.append(h("p", { class: "note" }, model().title.endsWith("plain band") ? "The small stones in the halo around the center stone." : model().title.includes("halo") ? "The small pavé stones in the halo and the band." : "The small pavé stones set into the band."));
       const g = h("div", { class: "grid swatches" }); body.append(g);
       radioGroup(g, [{ id: -1, node: h("button", { class: "opt sw" }, h("span", { class: "sw-dot gem", style: "background:linear-gradient(135deg,#eef3f8,#6e7a8a)" }), "Same as center") }, ...SPIN_GEMS.map((m, i) => ({ id: i, node: swatch(m, true) }))], () => S.pave, (i) => { S.pave = i; commit(); });
     },
