@@ -12,13 +12,14 @@
 // (never a missing or blurred frame). Switching models keeps the old ring turning until the new one is complete, then
 // cross-fades. The loop stops when off screen.
 
+// dir = folder in assets/rings (numbers may have gaps: 24 and 28 were left out). The position in this list is the #m= link, so append only.
 export const RING_MODELS = [
   { dir: "1/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "1.5 ct", pave: true, hand: true, loop: true },
-  { dir: "2/", title: "Round brilliant, four prongs, pavé band", short: "Four prongs, pavé", ct: "2 ct", pave: true },
-  { dir: "3/", title: "Round solitaire, six prongs", short: "Solitaire, six prongs", ct: "1 ct", pave: false },
-  { dir: "4/", title: "Round solitaire, four prongs", short: "Solitaire, four prongs", ct: "1.5 ct", pave: false },
-  { dir: "5/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "2.5 ct", pave: true },
-  { dir: "6/", title: "Round solitaire, six prongs", short: "Solitaire, six prongs", ct: "2 ct", pave: false },
+  { dir: "2/", title: "Round brilliant, four prongs, pavé band", short: "Four prongs, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "3/", title: "Round solitaire, six prongs", short: "Solitaire, six prongs", ct: "1 ct", pave: false, hand: true },
+  { dir: "4/", title: "Round solitaire, four prongs", short: "Solitaire, four prongs", ct: "1.5 ct", pave: false, hand: true },
+  { dir: "5/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "2.5 ct", pave: true, hand: true },
+  { dir: "6/", title: "Round solitaire, six prongs", short: "Solitaire, six prongs", ct: "2 ct", pave: false, hand: true },
   { dir: "7/", title: "Oval halo, pavé band", short: "Oval halo, pavé", ct: "2 ct", pave: true, hand: true },
   { dir: "8/", title: "Emerald cut, bezel, plain band", short: "Emerald cut, bezel", ct: "2 ct", pave: false, hand: true },
   { dir: "9/", title: "Princess cut, four prongs, pavé band", short: "Princess, pavé", ct: "1.5 ct", pave: true, hand: true },
@@ -27,11 +28,20 @@ export const RING_MODELS = [
   { dir: "12/", title: "Radiant cut, four prongs, plain band", short: "Radiant, four prongs", ct: "2 ct", pave: false, hand: true },
   { dir: "13/", title: "Marquise cut, six prongs, pavé band", short: "Marquise, pavé", ct: "1.5 ct", pave: true, hand: true },
   { dir: "14/", title: "Heart cut, six prongs, plain band", short: "Heart, six prongs", ct: "1.5 ct", pave: false, hand: true },
-  { dir: "15/", title: "Asscher cut, four prongs, pavé band", short: "Asscher, pavé", ct: "2 ct", pave: true },
-  { dir: "16/", title: "Oval cut, four prongs, plain band", short: "Oval, four prongs", ct: "1.5 ct", pave: false },
-  { dir: "17/", title: "Pear halo, pavé band", short: "Pear halo, pavé", ct: "2 ct", pave: true },
-  { dir: "18/", title: "Round bezel, plain band", short: "Round bezel", ct: "1.5 ct", pave: false },
-  { dir: "19/", title: "Round halo, pavé band", short: "Round halo, pavé", ct: "2 ct", pave: true },
+  { dir: "15/", title: "Asscher cut, four prongs, pavé band", short: "Asscher, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "16/", title: "Oval cut, four prongs, plain band", short: "Oval, four prongs", ct: "1.5 ct", pave: false, hand: true },
+  { dir: "17/", title: "Pear halo, pavé band", short: "Pear halo, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "18/", title: "Round bezel, plain band", short: "Round bezel", ct: "1.5 ct", pave: false, hand: true },
+  { dir: "19/", title: "Round halo, pavé band", short: "Round halo, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "20/", title: "Emerald cut, four prongs, pavé band", short: "Emerald cut, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "21/", title: "Radiant halo, pavé band", short: "Radiant halo, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "22/", title: "Oval cut, four prongs, pavé band", short: "Oval, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "23/", title: "Cushion cut, four prongs, plain band", short: "Cushion, four prongs", ct: "2 ct", pave: false, hand: true },
+  { dir: "25/", title: "Princess cut, four prongs, plain band", short: "Princess, four prongs", ct: "1.5 ct", pave: false, hand: true },
+  { dir: "26/", title: "Pear cut, six prongs, pavé band", short: "Pear, pavé", ct: "1.5 ct", pave: true, hand: true },
+  { dir: "27/", title: "Emerald halo, pavé band", short: "Emerald halo, pavé", ct: "2 ct", pave: true, hand: true },
+  { dir: "29/", title: "Oval bezel, plain band", short: "Oval bezel", ct: "1.5 ct", pave: false, hand: true },
+  { dir: "30/", title: "Asscher halo, pavé band", short: "Asscher halo, pavé", ct: "2 ct", pave: true, hand: true },
 ];
 // color multiplier in linear space: metal F0 / chrome F0 (0.97), same as the render script
 export const SPIN_METALS = [
@@ -135,7 +145,8 @@ export function createRingSpin(cv, opts = {}) {
     try { return await createImageBitmap(blob, { resizeWidth: w, resizeQuality: "high" }); } catch { return await createImageBitmap(blob); }
   };
   const fw = SZ < TW ? SZ : 0, mw = SZ < TW ? SZ / 2 : 0;
-  // quiet prefetch of other models into the HTTP cache (desktop only, not on Save-Data), so switching is near instant
+  // quiet prefetch of the neighbouring models (two on each side; the rest when hovered) into the HTTP cache (desktop only, not on
+  // Save-Data), so switching is near instant. Not all of them: with ~40 models that would be ~190 MB per visit.
   const prefetched = new Set();
   const lowData = coarse || navigator.connection?.saveData;
   const packUrl = (idx, v = 0) => base + RING_MODELS[idx].dir + (v ? RING_VIEWS[v].key + "/" : "") + TIER + ".pack";
@@ -213,7 +224,7 @@ export function createRingSpin(cv, opts = {}) {
         if (!bk.t0) bk.t0 = performance.now();
         while (bk.run < N && bk.frames[(F0 + bk.run) % N]) bk.run++;
         if (i === F0 && !bk.waitFull) onFirstLevel(bk);
-        if (bk.loaded === N) { bk.full = true; prefetched.add(key); loadFronts(); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => RING_MODELS.forEach((_, j) => prefetchModel(j, v)), 400); }
+        if (bk.loaded === N) { bk.full = true; prefetched.add(key); loadFronts(); if (bk.waitFull) onFirstLevel(bk); if (!lowData) setTimeout(() => [1, -1, 2, -2].forEach((d) => prefetchModel(idx + d, v)), 400); }
         api.onProgress && api.onProgress(bk.loaded / N, bk.idx);
       }
     };
@@ -245,7 +256,7 @@ export function createRingSpin(cv, opts = {}) {
     let buf = new Uint8Array(1 << 20), len = 0, index = null, start = 0, e = 0;
     const jobs = [];
     // switching: the new ring's front view is already in memory, show it right away while its pack streams in
-    const fr = v === 0 && cur && fronts && fronts.get(idx);
+    const fr = v === 0 && cur && fronts && fronts.get(parseInt(RING_MODELS[idx].dir, 10) - 1);
     if (fr) jobs.push(emit(fr.b, FRONT, "b"), emit(fr.m, FRONT, "m"));
     const feed = () => {
       if (!index && len >= 4) {
