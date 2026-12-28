@@ -12,7 +12,7 @@
 // (never a missing or blurred frame). Switching models keeps the old ring turning until the new one is complete, then
 // cross-fades. The loop stops when off screen.
 
-// dir = folder in assets/rings (numbers may have gaps: 24, 28 and 35 were left out). The position in this list is the #m= link, so append only.
+// dir = folder in assets/rings (numbers may have gaps: 24 and 28 were left out, 35 came last). The position in this list is the #m= link, so append only.
 export const RING_MODELS = [
   { dir: "1/", title: "Round brilliant, six prongs, pavé band", short: "Six prongs, pavé", ct: "1.5 ct", pave: true, hand: true, loop: true },
   { dir: "2/", title: "Round brilliant, four prongs, pavé band", short: "Four prongs, pavé", ct: "2 ct", pave: true, hand: true },
@@ -51,6 +51,7 @@ export const RING_MODELS = [
   { dir: "38/", title: "Round bezel, pavé band", short: "Round bezel, pavé", ct: "1.5 ct", pave: true, hand: true },
   { dir: "39/", title: "Oval halo, plain band", short: "Oval halo, plain band", ct: "2 ct", pave: true, hand: true },
   { dir: "40/", title: "Round halo, plain band", short: "Round halo, plain band", ct: "2 ct", pave: true, hand: true },
+  { dir: "35/", title: "Marquise cut, six prongs, plain band", short: "Marquise, six prongs", ct: "1.5 ct", pave: false, hand: true },
 ];
 // color multiplier in linear space: metal F0 / chrome F0 (0.97), same as the render script
 export const SPIN_METALS = [
