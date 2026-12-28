@@ -6,6 +6,7 @@ const LIMITS = { m: [0, RING_MODELS.length - 1], band: [0, SPIN_METALS.length - 
 const S = hashState.read(DEFAULTS, LIMITS);
 const model = () => RING_MODELS[S.m];
 if (!model().pave) S.pave = -1;
+if (RING_VIEWS[S.v].hand === 2) S.v = RING_VIEWS.findIndex((x) => x.hand === 1 && !!x.loop === !!RING_VIEWS[S.v].loop); // the page shows one hand (28.12.2026); old links to the second one open it
 if (!model().hand) S.v = 0;
 else if (!model().loop && RING_VIEWS[S.v].loop) S.v = RING_VIEWS.findIndex((x) => x.hand === RING_VIEWS[S.v].hand && !x.loop);
 
@@ -27,16 +28,16 @@ spin.onIntroEnd = () => { if (S.v && !hinted.hand) hint("Drag left or right to c
 cv.addEventListener("pointerdown", () => { hinted[S.v ? "hand" : "spin"] = true; hint(""); });
 viewHint();
 
-// view switch under the ring: 360 turntable, or the ring on her or his hand (only for settings that have hand frames).
+// view switch under the ring: 360 turntable, or the ring on a hand (only for settings that have hand frames).
 // A hand has two ways of showing it, picked in the small switch above: "Try-on motion" (the hand turns by itself while the
 // camera moves in to the ring and back) or "Your angle" (one move in, then the visitor drags left or right).
 const viewsEl = document.getElementById("views");
 const modesEl = document.getElementById("modes");
-const tabOf = (v) => RING_VIEWS[v].hand || 0;                       // 0 = 360, 1 = her hand, 2 = his hand
+const tabOf = (v) => RING_VIEWS[v].hand || 0;                       // 0 = 360, 1 = hand (2 = the second hand, not offered)
 const viewFor = (tab, loop) => (tab ? RING_VIEWS.findIndex((x) => x.hand === tab && !!x.loop === loop) : 0);
 let loopMode = !!RING_VIEWS[S.v].loop;
 const goView = (v) => { if (v === S.v) return; S.v = spin.setView(v); ui.progress(0); viewHint(); commit(); };
-const viewGroup = radioGroup(viewsEl, [0, 1, 2].map((tab) => ({ id: tab, node: h("button", { onpointerenter: () => spin.prefetchView(viewFor(tab, loopMode)) }, RING_VIEWS[viewFor(tab, false)].name) })), () => tabOf(S.v), (tab) => goView(viewFor(tab, loopMode)));
+const viewGroup = radioGroup(viewsEl, [0, 1].map((tab) => ({ id: tab, node: h("button", { onpointerenter: () => spin.prefetchView(viewFor(tab, loopMode)) }, RING_VIEWS[viewFor(tab, false)].name) })), () => tabOf(S.v), (tab) => goView(viewFor(tab, loopMode)));
 const modeGroup = radioGroup(modesEl, [["Your angle", false], ["Try-on motion", true]].map(([name, loop]) => ({ id: loop, node: h("button", { onpointerenter: () => spin.prefetchView(viewFor(tabOf(S.v), loop)) }, name) })), () => !!RING_VIEWS[S.v].loop, (loop) => { loopMode = loop; goView(viewFor(tabOf(S.v), loop)); });
 
 const dot = (css, gem) => h("span", { class: "sw-dot" + (gem ? " gem" : ""), style: `background:radial-gradient(circle at 35% 30%, ${lighten(css)} 0%, ${css} 55%, ${darken(css)} 100%)` });

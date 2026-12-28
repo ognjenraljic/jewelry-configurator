@@ -104,12 +104,12 @@ const FRAMES = 144;
 // ring_hand.py.
 export const RING_VIEWS = [
   { key: "", name: "360°", label: "360 degree view of the ring", front: 137 },
-  { key: "hand-f", name: "On her hand", label: "The ring on a woman's hand, drag left or right to change the angle", front: 0, intro: 71, hand: 1 },
-  { key: "hand-m", name: "On his hand", label: "The ring on a man's hand, drag left or right to change the angle", front: 0, intro: 71, hand: 2 },
+  { key: "hand-f", name: "Hand", label: "The ring on a hand, drag left or right to change the angle", front: 0, intro: 71, hand: 1 },
+  { key: "hand-m", name: "Hand", label: "The ring on a hand, drag left or right to change the angle", front: 0, intro: 71, hand: 2 },
   // the same hands as a loop: the hand turns by itself as when trying the ring on while the camera moves in to the ring
   // and back out (no intro, plays and drags like the 360 view). hand = which views share one tab in the page.
-  { key: "hand-f-loop", name: "On her hand", label: "The ring on a woman's hand, turning as when trying it on", front: 0, hand: 1, loop: true },
-  { key: "hand-m-loop", name: "On his hand", label: "The ring on a man's hand, turning as when trying it on", front: 0, hand: 2, loop: true },
+  { key: "hand-f-loop", name: "Hand", label: "The ring on a hand, turning as when trying it on", front: 0, hand: 1, loop: true },
+  { key: "hand-m-loop", name: "Hand", label: "The ring on a hand, turning as when trying it on", front: 0, hand: 2, loop: true },
 ];
 const FRONT = RING_VIEWS[0].front; // 360 frame that looks straight at the ring
 
